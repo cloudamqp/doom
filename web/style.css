@@ -485,16 +485,16 @@ td .button + .button {
 }
 
 /* A game's links, one above the other: a running one has three */
-.actions {
+.links {
   display: grid;
   gap: 6px;
 }
 
-.actions .button {
+.links .button {
   text-align: center;
 }
 
-.actions .button + .button {
+.links .button + .button {
   margin: 0;
 }
 

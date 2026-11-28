@@ -73,7 +73,7 @@ function gameActions(id, game) {
   if (watchable) actions.push(button("Spectate", { game: id, spectate: 1 }, "button watch in-page"));
   if (watchable && game.state === "playing") actions.push(button("Watch", { watch: id }, "button watch in-page"));
   if (!actions.length) return [element("span", game.state === "waiting" ? "Full" : "Playing", { className: "muted" })];
-  const list = element("div", undefined, { className: "actions" });
+  const list = element("div", undefined, { className: "links" });
   list.append(...actions);
   return [list];
 }
