@@ -275,7 +275,9 @@ progress::-moz-progress-bar {
   z-index: -2;
   /* cool and faint up top, as on lavinmq.com, heating up toward the fire */
   background: linear-gradient(rgb(247 245 242 / 0.1), rgb(247 245 242 / 0.05) 25%, #b3290b 62%, #ff8a2a);
-  mask: url("img/topo.png") center top / 1440px auto repeat;
+  /* The lines, then their mirror image below, so that they go on down
+     without a seam. Never repeated sideways: as wide as the page. */
+  mask: url("img/topo.webp") center top / max(1440px, 100%) auto repeat-y;
 }
 
 .hero .fire {
