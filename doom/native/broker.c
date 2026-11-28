@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <zlib.h>
 
 #include "broker.h"
@@ -37,6 +38,7 @@
 #include "m_misc.h"
 #include "mqtt.h"
 #include "net_mqtt.h"
+#include "z_zone.h"
 
 #define DEFAULT_BROKER "mqtt://guest:guest@localhost:1883"
 #define SERVER_ID 1
@@ -227,37 +229,90 @@ void Broker_Send(uint32_t to, const byte *data, int len)
     MQTT_Publish(topic, data, len, false);
 }
 
-// A game for a peer who joins it, see NET_MQTT_SendSnapshot. Gzipped, as
-// browsers send it: it is up to 400 KB, more than a broker may take in a
-// message.
-void Broker_Snapshot(uint32_t to, const byte *data, int len)
+// Gzipped, as browsers send it: a game for a peer who joins it is up to
+// 400 KB, more than a broker may take in a message. Returns its size.
+static int Gzip(const byte *data, int len, byte **gzipped)
 {
-    char topic[TOPIC_SIZE];
     z_stream stream = {0};
     uLong size = compressBound(len) + 32;
-    byte *gzipped = malloc(size);
+    int result;
+
+    *gzipped = malloc(size);
 
     // 16 more window bits for a gzip header
-    if (gzipped == NULL || deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY) != Z_OK)
+    if (*gzipped == NULL || deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY) != Z_OK)
     {
-        I_Error("Broker_Snapshot: out of memory");
+        I_Error("Gzip: out of memory");
     }
 
     stream.next_in = (Bytef *) data;
     stream.avail_in = len;
-    stream.next_out = gzipped;
+    stream.next_out = *gzipped;
     stream.avail_out = size;
 
     if (deflate(&stream, Z_FINISH) != Z_STREAM_END)
     {
-        I_Error("Broker_Snapshot: could not gzip the game");
+        I_Error("Gzip: could not gzip %d bytes", len);
     }
 
-    M_snprintf(topic, sizeof(topic), "doomq/join/%s/%u", game, to);
-    MQTT_Publish(topic, gzipped, stream.total_out, false);
-
+    result = stream.total_out;
     deflateEnd(&stream);
+
+    return result;
+}
+
+// A game for a peer who joins it, see NET_MQTT_SendSnapshot
+void Broker_Snapshot(uint32_t to, const byte *data, int len)
+{
+    char topic[TOPIC_SIZE];
+    byte *gzipped;
+    int size = Gzip(data, len, &gzipped);
+
+    M_snprintf(topic, sizeof(topic), "doomq/join/%s/%u", game, to);
+    MQTT_Publish(topic, gzipped, size, false);
     free(gzipped);
+}
+
+static int Int32(const byte *p)
+{
+    return (p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3];
+}
+
+void Broker_Replay(int segment, const char *path)
+{
+    char summary[512], topic[TOPIC_SIZE], title[64], name[32];
+    const char *mode = M_CheckParm("-altdeath") > 0 ? "altdeath" : M_CheckParm("-deathmatch") > 0 ? "deathmatch" : "coop";
+    int warp = M_CheckParmWithArgs("-warp", 2);
+    byte *data, *gzipped;
+    int len, size;
+
+    // Kept for whoever asked for it without a game in the lobby
+    if (listing_topic[0] == '\0')
+    {
+        return;
+    }
+
+    len = M_ReadFile(path, &data);
+    remove(path);
+    size = Gzip(data, len, &gzipped);
+    M_snprintf(topic, sizeof(topic), "doomq/replaydata/%s/%d", game, segment);
+    MQTT_Publish(topic, gzipped, size, true);
+    free(gzipped);
+
+    Quoted("-title", "Untitled", title, sizeof(title));
+    Quoted("-pet", "Bot", name, sizeof(name));
+
+    // What web/js/protocol.js expects in parseReplay, the numbers from the
+    // segment's header, see src/doom/d_replay.c
+    M_snprintf(summary, sizeof(summary),
+               "{\"title\":\"%s\",\"host\":\"%s\",\"mode\":\"%s\",\"skill\":%d,\"map\":\"E%dM%d\","
+               "\"monsters\":%s,\"players\":%d,\"tics\":%d,\"segments\":%d,\"savedAt\":%lld,\"format\":1}",
+               title, name, mode, atoi(Argument("-skill", "3")), warp > 0 ? atoi(myargv[warp + 1]) : 1,
+               warp > 0 ? atoi(myargv[warp + 2]) : 1, M_CheckParm("-nomonsters") > 0 ? "false" : "true", data[5],
+               Int32(data + 6) + Int32(data + 10), segment + 1, (long long) time(NULL) * 1000);
+    Z_Free(data);
+    M_snprintf(topic, sizeof(topic), "doomq/replays/%s", game);
+    MQTT_Publish(topic, (const byte *) summary, strlen(summary), true);
 }
 
 int Broker_Recv(uint32_t *from, byte *buf, int size)

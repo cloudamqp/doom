@@ -38,6 +38,8 @@ const TOPICS = {
   savedata: "doomq/savedata/+",
   watch: "doomq/watch/+",
   join: "doomq/join/+/+",
+  replays: "doomq/replays/+",
+  replaydata: "doomq/replaydata/+/+",
 };
 // [<code>[:<name>]=]<amqp-url>
 const BROKER = /^(?:([^=:]+)(?::([^=]+))?=)?(amqps?:\/\/.+)$/;

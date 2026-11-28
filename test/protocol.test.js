@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_PLAYERS, canJoin, isPeerId, parseListing, saveMatches } from "../web/js/protocol.js";
+import { MAX_PLAYERS, canJoin, isPeerId, parseListing, parseReplay, readReplayHeader, saveMatches } from "../web/js/protocol.js";
 
 const json = (value) => new TextEncoder().encode(JSON.stringify(value));
 const listing = { title: "A game", host: "Hanna", mode: "coop", skill: 3, map: "E1M3", monsters: true, players: 1, maxPlayers: 4, state: "waiting" };
@@ -47,4 +47,22 @@ test("a savegame matches the game it is said to be", () => {
   assert.ok(!saveMatches(data, { ...listing, map: "E1M4" }, 2), "another map");
   assert.ok(!saveMatches(data, { ...listing, skill: 5 }, 2), "another skill");
   assert.ok(!saveMatches(data.subarray(0, 40), listing, 2), "no header");
+});
+
+test("a replay's summary tells how long it is, in how many segments", () => {
+  const replay = { ...listing, players: 3, tics: 4201, segments: 2, savedAt: Date.now(), format: 1 };
+  assert.deepEqual(parseReplay(json(replay)), replay);
+  assert.equal(parseReplay(json({ ...replay, segments: 0 })), null);
+  assert.equal(parseReplay(json({ ...replay, segments: 721 })), null, "more than a day of them");
+  assert.equal(parseReplay(json({ ...replay, format: 2 })), null);
+});
+
+test("a segment of a replay starts with who played, from when and for how long", () => {
+  const data = new Uint8Array(263);
+  data.set([..."DQRP"].map((c) => c.charCodeAt(0)));
+  data.set([1, 4, 0, 0, 0x10, 0x69, 0, 0, 0x10, 0x68], 4);
+  assert.deepEqual(readReplayHeader(data), { players: 4, start: 4201, tics: 4200 });
+  assert.equal(readReplayHeader(data.subarray(0, 262)), null, "too short");
+  data[4] = 2;
+  assert.equal(readReplayHeader(data), null, "another version");
 });

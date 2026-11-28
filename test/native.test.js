@@ -5,17 +5,19 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import tls from "node:tls";
-import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { MqttClient } from "../web/js/mqtt.js";
 import { cutConnections } from "./broker.js";
 
 const BOT = resolve("doom/build/native/doomq-bot");
 const WAD = resolve("web/freedoom1.wad");
 const MQTT_URL = process.env.MQTT_URL ?? "mqtt://guest:guest@localhost:1883";
+const WS_URL = process.env.BROKER_URL ?? "ws://guest:guest@localhost:15672/mqtt";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const players = [];
@@ -88,6 +90,57 @@ test("a game saved for a player who joins goes on the same", async () => {
 
   const hashes = (player) => player.output.split("\n").filter((line) => line.startsWith("hash: ")).slice(0, 31);
   assert.deepEqual(hashes(guest), hashes(host));
+});
+
+const hashes = (output) => output.match(/^hash: .*$/gm);
+
+// A replay is the game's moves, from snapshots every two minutes, see
+// src/doom/d_replay.c. -singletics plays it as fast as it goes.
+test("a replay plays the game it recorded, from any of its segments", () => {
+  const replay = mkdtempSync(join(tmpdir(), "doomq-replay-"));
+  const { stdout: game } = doom(..."-sim 5,3,1,4 -simtime 300 -seed 7 -deathmatch -nomonsters -warp 3 4 -hash".split(" "), "-recordreplay", replay);
+  const { stdout: played } = doom("-playreplay", replay, "-singletics", "-hash");
+  // From after the first tic, and the game ended before its last
+  assert.deepEqual(hashes(played), hashes(game).slice(1, -1));
+
+  // The second segment on its own starts two minutes in, at tic 4201
+  const later = mkdtempSync(join(tmpdir(), "doomq-replay-"));
+  copyFileSync(join(replay, "1"), join(later, "0"));
+  copyFileSync(join(replay, "2"), join(later, "1"));
+  const { stdout: rest } = doom("-playreplay", later, "-singletics", "-hash");
+  assert.match(rest, /^hash: 4235 /m);
+  assert.deepEqual(hashes(rest), hashes(game).slice(4235 / 35, -1));
+});
+
+test("a host publishes the replay of its game", { timeout: 90_000 }, async () => {
+  const game = randomBytes(6).toString("hex");
+  const mqtt = await MqttClient.connect(WS_URL);
+  const published = new Map();
+  mqtt.onmessage = (topic, payload) => published.set(topic, payload);
+  await mqtt.subscribe(`doomq/replays/${game}`);
+  await mqtt.subscribe(`doomq/replaydata/${game}/0`);
+
+  const match = ["-bot", "5", "-deathmatch", "-nomonsters", "-warp", "3", "4", "-hash"];
+  const host = play(game, ["-server", "-title", "Replayed", "-nodes", "2", "-recordreplay", "replay", ...match]);
+  await waitForLine(host, "NET_Init", 5_000);
+  play(game, ["-connect", "1", ...match]);
+
+  // The first time 30 s into the game
+  for (const deadline = Date.now() + 60_000; published.size < 2; await sleep(100)) {
+    assert.ok(Date.now() < deadline, `no replay published:\n${host.output}`);
+  }
+  mqtt.close();
+  const summary = JSON.parse(new TextDecoder().decode(published.get(`doomq/replays/${game}`)));
+  assert.deepEqual(
+    { ...summary, savedAt: undefined },
+    { title: "Replayed", host: "Bot", mode: "deathmatch", skill: 3, map: "E3M4", monsters: false, players: 2, tics: 1051, segments: 1, savedAt: undefined, format: 1 },
+  );
+
+  const replay = mkdtempSync(join(tmpdir(), "doomq-replay-"));
+  writeFileSync(join(replay, "0"), gunzipSync(published.get(`doomq/replaydata/${game}/0`)));
+  const { stdout: played } = doom("-playreplay", replay, "-singletics", "-hash");
+  assert.equal(hashes(played).length, 30);
+  for (const line of hashes(played)) assert.ok(host.output.includes(`${line}\n`), `${line} is not the host's`);
 });
 
 // A deathmatch of 5 minutes between bots, played in one process in a

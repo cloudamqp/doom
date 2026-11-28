@@ -44,7 +44,7 @@
       <h2 class="step">The lobby opens</h2>
       <p>
         The browser connects to LavinMQ with MQTT 3.1.1 over a WebSocket, on <code>/mqtt</code>, as user
-        <code>doomq</code> in the vhost <code>doomq</code>. It subscribes to the listings of games and of saves.
+        <code>doomq</code> in the vhost <code>doomq</code>. It subscribes to the listings of games, of saves and of replays.
       </p>
       <p>
         Every listing is a retained message, so the broker hands over the latest one of each game the moment the
@@ -160,12 +160,30 @@
 <b>SUBSCRIBE</b>  <i>doomq/games/465811044f7b/0/+</i>  <span>with every other spectator</span>
 <b>RECEIVE</b>    <i>doomq/games/465811044f7b/0/1</i>  <span>the game, published once for all</span></code></pre>
 
+      <h2 class="step">The game can be watched again</h2>
+      <p>
+        The host's Doom also records the game, for anyone to watch again for a day, or from the start while it still
+        runs. The recording comes in segments of two minutes, each the game as it was when the segment began and every
+        player's moves from there, so a replay can start anywhere without playing everything before. Every 30 seconds
+        the host publishes the segment it's on, gzipped and retained, and a summary for the lobby.
+      </p>
+      <p>
+        The broker's retained messages are the archive. A replay subscribes to its segments one at a time, since all at
+        once could be more than a session may queue, and Doom plays them as a spectator, up to 8 times as fast. The
+        game comes out the same, tic by tic. A host who keeps spectators away isn't recorded.
+      </p>
+      <pre class="window terminal"><code><b>PUBLISH</b>    <i>doomq/replaydata/465811044f7b/0</i>  <span>retained, every 30 s</span>
+           <span>up to 90 KB of gzipped game</span>
+<b>PUBLISH</b>    <i>doomq/replays/465811044f7b</i>  <span>retained</span>
+           {"title":"Rip and tear","mode":"deathmatch","skill":3,"map":"E1M1","monsters":true,
+            "host":"Hanna","players":2,"tics":4201,"segments":1,"savedAt":1795528136676,"format":1}</code></pre>
+
       <h2 class="step">The broker keeps it in check</h2>
       <p>LavinMQ does no game logic, but it decides what gets through:</p>
       <ul class="features">
         <li>
           <strong><a href="https://lavinmq.com/blog/lavinmq-210-mqtt-topic-permissions">Topic permissions</a>.</strong>
-          A permission group allows the six topic filters below, and the broker drops anything else.
+          A permission group allows the eight topic filters below, and the broker drops anything else.
         </li>
         <li>
           <strong>A policy on MQTT sessions.</strong> LavinMQ keeps each MQTT session in a queue,
@@ -183,13 +201,15 @@
 <i>doomq/saves/+</i>          <span>save summaries</span>
 <i>doomq/savedata/+</i>       <span>savegames</span>
 <i>doomq/watch/+</i>          <span>for spectators</span>
-<i>doomq/join/+/+</i>         <span>running games for newcomers</span></code></pre>
+<i>doomq/join/+/+</i>         <span>running games for newcomers</span>
+<i>doomq/replays/+</i>        <span>replay summaries</span>
+<i>doomq/replaydata/+/+</i>   <span>replays, in segments</span></code></pre>
 
       <h2>Why MQTT</h2>
       <p>
         A web page can't send UDP packets, but it can open a WebSocket to a server. With a broker as that server, every
         piece of the game above comes from MQTT itself: topics as addresses, QoS 0 for Doom's packets, retained messages
-        for the lobby and the saves, last wills for players who leave, and fan-out for spectators. The page's MQTT client
+        for the lobby, the saves and the replays, last wills for players who leave, and fan-out for spectators. The page's MQTT client
         is about 230 lines of JavaScript.
       </p>
       <p>

@@ -24,6 +24,8 @@ their tab.
 | `doomq/saves/<game>`             | yes      | the host on every save: title, mode, map, players    |
 | `doomq/savedata/<game>`          | yes      | the host on every save: the gzipped savegame         |
 | `doomq/join/<game>/<peer>`       | no       | the host, for a peer who joins a running game        |
+| `doomq/replays/<game>`           | yes      | the host every 30 s: title, mode, map, length        |
+| `doomq/replaydata/<game>/<n>`    | yes      | the host every 30 s: 2 minutes of the game, gzipped  |
 
 - The lobby subscribes to `doomq/lobby/+`, retained messages list running games
   to new visitors at once.
@@ -163,6 +165,33 @@ LAME.
   game.
 - A save has to be for the map, skill and number of players that the lobby
   showed for it, or it isn't loaded.
+
+### Replays
+
+Games that let spectators watch can be watched again from the lobby's
+Replays, for a day after they end, or from the start while they still run.
+
+- The host's Doom records the game (`-recordreplay <dir>`,
+  `doom/src/doom/d_replay.c`) in segments of two minutes: a snapshot of the
+  game as the segment starts, as for a player who joins, and every player's
+  moves from there. A segment plays on its own, so a replay gets anywhere by
+  running at most two minutes of the game, which takes a moment.
+- Every 30 s the host publishes the segment it's on, gzipped and retained, to
+  `doomq/replaydata/<game>/<n>`, then a summary to `doomq/replays/<game>`.
+  That's about 50 KB per two minutes of a four player deathmatch, 90 KB with
+  eight. Browsers, `bin/bot.js` and native hosts with `-title` all record.
+- The viewer subscribes to the segments one at a time, as all at once could
+  be more than the 1 MiB a session may queue. Doom plays them as a spectator
+  without a network (`-playreplay <dir>`): Space switches players, and the
+  page pauses, plays 1 to 8 times as fast, and seeks. A running game's
+  replay follows it about 30 s behind.
+- Moves are stored as changes to each player's last ones, without the byte
+  peers check each other's moves with: the replay fills it in from the game,
+  as peers do. A replay comes out the same as the game, tic by tic, and the
+  tests compare its hashes with the host's. `-singletics` plays one as fast
+  as it goes.
+- Replays expire 24 hours after their last segment, the lobby deletes
+  expired ones it sees.
 
 ## Phones and tablets
 

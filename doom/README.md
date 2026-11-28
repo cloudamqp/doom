@@ -62,6 +62,17 @@
   what loads. For that, level specials start zeroed, and a player without a
   marine checks consistency with 0 instead of `M_Random`'s index.
 
+- `-recordreplay <dir>` records the game for a replay
+  (`src/doom/d_replay.c`), in segments of two minutes: a snapshot as the
+  segment starts, and every tic's moves, diffed against each player's one
+  before, without the consistency byte. The segment so far goes to
+  `<dir>/<n>` every 30 s and as it ends, and the page publishes it
+  (`Module.onReplay`, `Broker_Replay` natively). `-playreplay <dir>` plays
+  one back as a spectator without a network, filling in consistency from the
+  game as peers would. The page sets its speed, pauses it and seeks
+  (`D_ReplaySpeed`, `D_ReplaySeek`, `D_ReplayTic`), and `-singletics` plays
+  it as fast as it goes and quits at its end.
+
 `src/doom/d_watch.c` hands the page what spectators see, nine times a second:
 the players, their scores and the monsters.
 
@@ -82,9 +93,9 @@ The game prints `doom: <code>, <text>` lines on stdout for the page to act on:
 
 | Code | Meaning |
 |------|---------|
-| 7    | could not join the server, with Doom's reason |
+| 7    | could not join the server, with Doom's reason, or a replay is gone or damaged |
 | 9    | disconnected from the server |
-| 10   | game started |
+| 10   | game started, or a replay |
 | 11   | entering fullscreen |
 | 12   | a client timed out (server only) |
 | 13   | saved, with the savegame's path |

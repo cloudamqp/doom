@@ -69,6 +69,7 @@ const rowText = (row) => row.evaluate((tr) => [...tr.cells].map((td) => td.textC
 // A game's link in the lobby: Join, Spectate or Watch
 const action = (title, text) => `::-p-xpath(//table[@id="games"]/tbody/tr[td[1][text()="${title}"]]//a[text()="${text}"])`;
 const savedGame = (title) => `::-p-xpath(//table[@id="saves"]/tbody/tr[td[1][text()="${title}"]])`;
+const replayOf = (title) => `::-p-xpath(//table[@id="replays"]/tbody/tr[td[1][text()="${title}"]])`;
 
 async function waitForLine(player, prefix, timeout = 15_000) {
   const deadline = Date.now() + timeout;
@@ -754,6 +755,46 @@ test("a saved game can be resumed", async () => {
   await sleep(1_000);
   const resumable = await watcher.$$eval("#saves a", (links) => links.map((a) => new URL(a.href).searchParams.get("resume")));
   assert.ok(!resumable.includes(savedId), "the old save is still there");
+});
+
+// The host records its game, see doom/src/doom/d_replay.c, and publishes
+// it 30 s in, and every 30 s from then on
+test("a game can be watched again as it went, while it runs", { timeout: 120_000 }, async () => {
+  const [host, guest, late] = await Promise.all(["Host", "Guest", "Late"].map((name) => player(name, { args: ["-hash"] })));
+  const title = `Replayed ${Date.now().toString(36)}`;
+  await startGame(host, guest, title);
+  // The host makes up the first moves of a player who joins
+  await sleep(3_000);
+  await join(late, title);
+  await waitForLine(late, "doom: 10,");
+  await late.focus("#canvas");
+  await late.keyboard.down("KeyW");
+  await sleep(1_500);
+  await late.keyboard.up("KeyW");
+
+  const fan = await player("Fan", { args: ["-hash"] });
+  const replay = await fan.waitForSelector(replayOf(title), { timeout: 45_000 });
+  assert.match(await rowText(replay), /^Replayed \w+\tHost\tDeathmatch\tE1M1\t0:30\tnow\tWatch$/);
+  await Promise.all([fan.waitForNavigation(), replay.$eval("a", (a) => a.click())]);
+  await waitForLine(fan, "doom: 10,");
+  await fan.waitForFunction(() => document.querySelector("#details").textContent.startsWith("Replay of a running game · "));
+  await fan.waitForFunction(() => document.querySelector("#hint").textContent === "Watching Host.");
+
+  // Faster than the game, up to where the replay has got to
+  await fan.click("#replay [data-speed='8']");
+  await waitForLine(fan, "hash: 1015 ", 20_000);
+  assertSameGame([host, fan], 25);
+
+  // And from wherever it seeks to
+  const seeking = { lines: [] };
+  fan.on("console", (message) => seeking.lines.push(message.text()));
+  await fan.$eval("#replay .seek", (seek) => {
+    seek.value = 350;
+    seek.dispatchEvent(new Event("change"));
+  });
+  await waitForLine(seeking, "hash: 700 ", 20_000);
+  assert.ok(hashes(seeking).has("35"), "the replay went back to its start, to get to 350");
+  assertSameGame([host, seeking], 15);
 });
 
 // Hosts a game, changes its save on the broker, and resumes it. Returns

@@ -34,4 +34,8 @@ void Broker_List(const char *state, int players);
 void Broker_Watch(const int *numbers, int player_count, int fields, const char *names, int name_size,
                   const int *monsters, int monster_count);
 
+// Publishes a segment of the replay of this host's game, written to path,
+// see src/doom/d_replay.c. Leaves it there without -title.
+void Broker_Replay(int segment, const char *path);
+
 #endif

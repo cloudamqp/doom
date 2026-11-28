@@ -33,6 +33,8 @@ void G_DeathMatchSpawnPlayer (int playernum);
 // A player who joins a running game, at the same tic on every peer
 void G_PlayerJoined(int playernum);
 
+void G_WatchPlayer(int player);
+
 // A running game for a player who joins it, see P_ArchiveSnapshot
 void G_SaveSnapshot(const char *path, int tic);
 int G_SnapshotTic(const char *path);

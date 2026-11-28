@@ -9,11 +9,13 @@ import {
   SKILLS,
   brokerUrl,
   canJoin,
+  deleteReplay,
   deleteSave,
   isGameId,
   link,
   newGameId,
   parseListing,
+  parseReplay,
   parseSave,
   region,
   regionName,
@@ -28,13 +30,18 @@ import { burn } from "./fire.js";
 
 // Hosts refresh their listing every 5 s, so a quiet one is gone
 const STALE_AFTER = 15_000;
-// Saves are for picking a game up again later today, not for keeping
-const SAVE_TTL = 24 * 60 * 60_000;
+// Saves are for picking a game up again later today, not for keeping, and
+// so are replays for watching it again
+const KEEP_FOR = 24 * 60 * 60_000;
 const MAX_SAVES_SHOWN = 20;
+const MAX_REPLAYS_SHOWN = 20;
+// The replay of a game that ended in less, if it ever started
+const MIN_REPLAY_TICS = 30 * 35;
 
 const $ = (selector) => document.querySelector(selector);
 const games = new Map(); // id -> { game, seen }
 const saves = new Map(); // id -> save summary
+const replays = new Map(); // id -> replay summary
 const resumes = new Map(); // save id -> id of the game that resumes it
 const fire = burn($(".hero .fire"));
 let mqtt;
@@ -90,6 +97,11 @@ function ago(time) {
   return minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
 }
 
+function length(tics) {
+  const seconds = Math.floor(tics / 35);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 function render() {
   const gameRows = [...games.entries()]
     .sort(([, a], [, b]) => a.game.title.localeCompare(b.game.title))
@@ -117,6 +129,19 @@ function render() {
     });
   replaceRows($("#saves tbody"), saveRows);
   $("#saved").hidden = saveRows.length === 0;
+
+  const replayRows = [...replays.entries()]
+    .filter(([, replay]) => replay.tics >= MIN_REPLAY_TICS)
+    .sort(([, a], [, b]) => b.savedAt - a.savedAt)
+    .slice(0, MAX_REPLAYS_SHOWN)
+    .map(([id, replay]) => {
+      const watch = element("a", "Watch", { href: link("./", { game: id, replay: 1 }), className: "button watch in-page" });
+      const cells = [replay.title, replay.host, MODES[replay.mode], replay.map].map((text) => text.slice(0, 40));
+      const played = games.get(id)?.game.state === "playing" ? "now" : ago(replay.savedAt);
+      return row([...cells, length(replay.tics), played], watch);
+    });
+  replaceRows($("#replays tbody"), replayRows);
+  $("#replayed").hidden = replayRows.length === 0;
 }
 
 const name = $("#name");
@@ -220,9 +245,15 @@ async function listen() {
 
   // Every visitor helps keep the broker tidy
   const expire = (id, save) => {
-    if (Date.now() - save.savedAt < SAVE_TTL) return false;
+    if (Date.now() - save.savedAt < KEEP_FOR) return false;
     saves.delete(id);
     deleteSave(mqtt, id);
+    return true;
+  };
+  const expireReplay = (id, replay) => {
+    if (Date.now() - replay.savedAt < KEEP_FOR) return false;
+    replays.delete(id);
+    deleteReplay(mqtt, id, replay.segments);
     return true;
   };
 
@@ -234,6 +265,10 @@ async function listen() {
       const game = parseListing(payload);
       if (game) keep(games, id, { game, seen: performance.now() });
       else games.delete(id);
+    } else if (kind === "replays") {
+      const replay = parseReplay(payload);
+      if (replay && !expireReplay(id, replay)) keep(replays, id, replay);
+      else replays.delete(id);
     } else {
       const save = parseSave(payload);
       if (save && !expire(id, save)) keep(saves, id, save);
@@ -241,7 +276,7 @@ async function listen() {
     }
     render();
   };
-  await Promise.all([mqtt.subscribe(topics.lobby), mqtt.subscribe(topics.saves)]);
+  await Promise.all([topics.lobby, topics.saves, topics.replays].map((filter) => mqtt.subscribe(filter)));
   if (leaving) return;
   setStatus("Connected", true);
 
@@ -254,6 +289,7 @@ async function listen() {
       mqtt.publish(topics.listing(id), "", { retain: true });
     }
     for (const [id, save] of saves) expire(id, save);
+    for (const [id, replay] of replays) expireReplay(id, replay);
     render();
   }, 5_000);
 }

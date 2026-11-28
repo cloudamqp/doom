@@ -17,9 +17,11 @@ const WAD = "freedoom1.wad";
 //           player's moves, see doom/src/doom/b_bot.c
 //   watch   is called with what spectators see, a few times a second, see
 //           doom/src/doom/d_watch.c
+//   replay  is called with each segment of the replay that Doom records
+//           with -recordreplay, see doom/src/doom/d_replay.c
 //   print   is called with each line Doom prints
 //   exited  is called with Doom's exit status
-export async function startDoom({ args = [], files = {}, net, bot, watch, print = () => {}, exited = () => {} }) {
+export async function startDoom({ args = [], files = {}, net, bot, watch, replay, print = () => {}, exited = () => {} }) {
   const [js, wasm, wad] = await Promise.all(["doom.js", "doom.wasm", WAD].map((file) => readFile(WEB + file).catch(() => undefined)));
   // A build from before bots only runs in browsers, and asks no bot for its moves
   if (!js || !wasm || !wad || !js.includes("Module.bot")) throw new Error("web/ has no Doom for bots, build it with bin/build.sh");
@@ -44,6 +46,11 @@ export async function startDoom({ args = [], files = {}, net, bot, watch, print 
       printErr: print,
       onExit: exited,
       onWatch: watch,
+      onReplay(segment, path) {
+        const data = Module.FS.readFile(path);
+        Module.FS.unlink(path);
+        replay?.(segment, data);
+      },
       net,
     };
     // doom.js is a script for a page, where Module is a global

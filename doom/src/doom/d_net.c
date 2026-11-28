@@ -22,6 +22,7 @@
 
 #include "b_native.h"
 #include "d_main.h"
+#include "d_replay.h"
 #include "debug.h"
 #include "doomdef.h"
 #include "doomstat.h"
@@ -80,7 +81,7 @@ static boolean print_hashes;
 // and go on from what loads again. Hashes show if anything got lost.
 static int snapshot_test = -1;
 
-static void RunTic(ticcmd_t *cmds, boolean *ingame)
+void D_RunTic(ticcmd_t *cmds, boolean *ingame)
 {
     extern boolean advancedemo;
     unsigned int i;
@@ -113,6 +114,7 @@ static void RunTic(ticcmd_t *cmds, boolean *ingame)
     if (advancedemo) D_DoAdvanceDemo();
 
     G_Ticker();
+    D_RecordTicEnd();
 }
 
 // Between levels there is more to the game than a snapshot has
@@ -144,7 +146,7 @@ static int LoadSnapshot(int before)
     return tic;
 }
 
-static loop_interface_t doom_loop_interface = {D_ProcessEvents, G_BuildTiccmd, RunTic, M_Ticker, SaveSnapshot,
+static loop_interface_t doom_loop_interface = {D_ProcessEvents, G_BuildTiccmd, D_RunTic, M_Ticker, SaveSnapshot,
                                                LoadSnapshot};
 
 // Load game settings from the specified structure and
@@ -297,10 +299,6 @@ void D_CheckNetGame(void)
     net_gamesettings_t settings;
     int i;
 
-    if (netgame) {
-        autostart = true;
-    }
-
     D_RegisterLoopCallbacks(&doom_loop_interface);
 
     print_hashes = M_ParmExists("-hash");
@@ -308,6 +306,18 @@ void D_CheckNetGame(void)
     i = M_CheckParmWithArgs("-snapshottest", 1);
     if (i > 0) {
         snapshot_test = atoi(myargv[i + 1]);
+    }
+
+    D_StartRecording();
+
+    // A replay is a game that was, it comes from files instead
+    if (D_StartReplay()) {
+        autostart = true;
+        return;
+    }
+
+    if (netgame) {
+        autostart = true;
     }
 
     SaveGameSettings(&settings);

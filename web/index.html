@@ -115,6 +115,20 @@
             <tbody></tbody>
           </table>
         </div>
+
+        <div id="replayed" class="window" hidden>
+          <div class="titlebar">
+            <span class="lights" aria-hidden="true"></span>
+            <h2>Replays</h2>
+            <code>doomq/replays/+</code>
+          </div>
+          <table id="replays">
+            <thead>
+              <tr><th>Game</th><th>Host</th><th>Mode</th><th>Map</th><th>Length</th><th>Played</th><th></th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
       </section>
 
       <section class="wire">
@@ -141,6 +155,10 @@
             <dt><code>doomq/watch/&lt;game&gt;</code></dt>
             <dd>Where the players and monsters are, and the scores, nine times a second, for anyone who wants to watch.</dd>
           </div>
+          <div>
+            <dt><code>doomq/replaydata/&lt;game&gt;/&lt;n&gt;</code></dt>
+            <dd>The game in retained segments of two minutes, every move of every player, to watch again for a day.</dd>
+          </div>
         </dl>
       </section>
     </main>
@@ -160,6 +178,19 @@
             <canvas class="fire" aria-hidden="true"></canvas>
             <p id="loading-text">Connecting…</p>
             <progress></progress>
+          </div>
+        </div>
+        <!-- A replay's, see the replay role in js/play.js -->
+        <div id="replay" hidden>
+          <button type="button" class="pause">Pause</button>
+          <span class="at">0:00</span>
+          <input class="seek" type="range" min="0" max="0" value="0" aria-label="Where in the game" />
+          <span class="length">0:00</span>
+          <div class="speeds" role="group" aria-label="Speed">
+            <button type="button" data-speed="1" aria-pressed="true">1×</button>
+            <button type="button" data-speed="2" aria-pressed="false">2×</button>
+            <button type="button" data-speed="4" aria-pressed="false">4×</button>
+            <button type="button" data-speed="8" aria-pressed="false">8×</button>
           </div>
         </div>
       </div>

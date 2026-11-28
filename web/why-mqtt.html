@@ -145,13 +145,15 @@
       </div>
 
       <h2>The topics</h2>
-      <p>Six topics carry everything. The broker allows these and nothing else.</p>
+      <p>Eight topics carry everything. The broker allows these and nothing else.</p>
       <pre class="window terminal"><code>doomq/lobby/&lt;game&gt;                 <span>retained JSON listing, refreshed every 5 s</span>
 doomq/games/&lt;game&gt;/&lt;to&gt;/&lt;from&gt;     <span>Doom packets, 35 a second per player, to 0 for spectators</span>
 doomq/saves/&lt;game&gt;                 <span>retained JSON summary of the last save</span>
 doomq/savedata/&lt;game&gt;              <span>retained gzipped savegame</span>
 doomq/watch/&lt;game&gt;                 <span>JSON for spectators, 9 a second</span>
-doomq/join/&lt;game&gt;/&lt;peer&gt;           <span>gzipped running game, for a peer who joins it</span></code></pre>
+doomq/join/&lt;game&gt;/&lt;peer&gt;           <span>gzipped running game, for a peer who joins it</span>
+doomq/replays/&lt;game&gt;               <span>retained JSON summary of the game's replay</span>
+doomq/replaydata/&lt;game&gt;/&lt;n&gt;        <span>retained gzipped replay, in segments of two minutes</span></code></pre>
 
       <h2>The traffic</h2>
       <p>Measured in four player games here:</p>
@@ -168,6 +170,10 @@ doomq/join/&lt;game&gt;/&lt;peer&gt;           <span>gzipped running game, for a
         </li>
         <li>A save is at most about 60 KB gzipped, every two minutes.</li>
         <li>A player who joins a running game gets 4 to 75 KB, 28 KB on average.</li>
+        <li>
+          A replay is about 50 KB gzipped for every two minutes of a four player deathmatch, 90 KB with eight players.
+          The host publishes the two minutes it's on every 30 seconds.
+        </li>
       </ul>
       <p>
         The topic is the biggest part of a packet: <code>doomq/games/37238d88cf2f/1/3735928559</code> is 37 bytes, and
@@ -179,7 +185,7 @@ doomq/join/&lt;game&gt;/&lt;peer&gt;           <span>gzipped running game, for a
         <li><strong>MQTT over WebSockets.</strong> How a browser connects, and LavinMQ serves it on its HTTP port.</li>
         <li><strong>QoS 0 publish and subscribe.</strong> Doom's netcode does its own acknowledgements, so the broker doesn't have to.</li>
         <li><strong>Topic levels and the <code>+</code> wildcard.</strong> Addresses for players, games and kinds of message, with no setup per player.</li>
-        <li><strong>Retained messages.</strong> The lobby and the saves need no database. An empty retained message deletes one.</li>
+        <li><strong>Retained messages.</strong> The lobby, the saves and the replays need no database. An empty retained message deletes one.</li>
         <li><strong>Last wills.</strong> Presence for hosts, and a clean goodbye for players whose tab closes.</li>
         <li><strong>Binary payloads.</strong> Doom's packets and savegames go as they are, listings and spectator updates as JSON.</li>
         <li><strong>Clean sessions and keepalives.</strong> Nothing is kept for a player who's gone.</li>
@@ -198,7 +204,7 @@ doomq/join/&lt;game&gt;/&lt;peer&gt;           <span>gzipped running game, for a
         <li><strong>A vhost of its own.</strong> DooMQ's username is <code>doomq:doomq</code>, vhost and user.</li>
         <li>
           <strong><a href="https://lavinmq.com/blog/lavinmq-210-mqtt-topic-permissions">Topic permissions</a>.</strong>
-          A permission group allows the six topic filters above, and the broker drops anything else.
+          A permission group allows the eight topic filters above, and the broker drops anything else.
         </li>
         <li>
           <strong>Policies on MQTT sessions.</strong> LavinMQ keeps each MQTT session in a queue,
@@ -213,7 +219,7 @@ doomq/join/&lt;game&gt;/&lt;peer&gt;           <span>gzipped running game, for a
       </ul>
       <p>
         The broker does no game logic. Players in the lobby clear out listings of hosts that vanished without their will
-        firing, and saves older than a day.
+        firing, and saves and replays older than a day.
       </p>
 
       <h2>What it costs, and what's next</h2>

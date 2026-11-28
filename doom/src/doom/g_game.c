@@ -52,6 +52,7 @@
 #include "p_tick.h"
 
 #include "d_main.h"
+#include "d_replay.h"
 
 #include "am_map.h"
 #include "b_bot.h"
@@ -686,6 +687,19 @@ static void G_Watching(void)
     JS_Watching(name);
 }
 
+// Whom the screen shows. A spectator sees the status bar and messages of
+// whoever it watches as well.
+void G_WatchPlayer(int player)
+{
+    displayplayer = player;
+
+    if (drone) {
+        ST_Start();
+        HU_Start();
+        G_Watching();
+    }
+}
+
 // Spectators switch players with the fire key and button too: F12 is
 // awkward to reach on some keyboards
 static boolean G_SpectatorNext(const event_t *ev)
@@ -706,16 +720,12 @@ boolean G_Responder(event_t *ev)
     if (gamestate == GS_LEVEL &&
         ((ev->type == ev_keydown && ev->data1 == key_spy && (singledemo || !deathmatch || drone)) || G_SpectatorNext(ev))) {
         // spy mode
+        int next = displayplayer;
         do {
-            displayplayer++;
-            if (displayplayer == MAXPLAYERS) displayplayer = 0;
-        } while (!playeringame[displayplayer] && displayplayer != consoleplayer);
-        // A spectator sees the status bar and messages of whoever it watches
-        if (drone) {
-            ST_Start();
-            HU_Start();
-            G_Watching();
-        }
+            next++;
+            if (next == MAXPLAYERS) next = 0;
+        } while (!playeringame[next] && next != consoleplayer);
+        G_WatchPlayer(next);
         // Mouse events go on below, which keeps track of the buttons
         if (ev->type != ev_mouse) return true;
     }
@@ -905,6 +915,9 @@ void G_Ticker(void)
             }
         }
     }
+
+    // As they are: the game goes on to change some
+    D_RecordMoves();
 
     // check for special buttons
     for (i = 0; i < MAXPLAYERS; i++) {

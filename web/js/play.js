@@ -1,6 +1,7 @@
 import { MqttClient } from "./mqtt.js";
 import {
   HOST_TIMEOUT,
+  MAX_REPLAY_BYTES,
   MODES,
   RECONNECT_FOR,
   SAVE_FORMAT,
@@ -18,7 +19,10 @@ import {
   modeArgs,
   newPeerId,
   parseListing,
+  parseReplay,
   parseSave,
+  publishReplay,
+  readReplayHeader,
   readSaveHeader,
   saveMatches,
   setStatus,
@@ -40,12 +44,17 @@ const AUTOSAVE_INTERVAL = 120_000;
 const SETTINGS = ["default.cfg", "doomq.cfg"];
 // Every player loads a resumed game from this slot, -loadgame 0
 const RESUME_FILE = "saves/doomsav0.dsg";
+// Where Doom writes the segments of its replay, and reads them, see
+// doom/src/doom/d_replay.c
+const REPLAY_DIR = "replay";
+const TICRATE = 35;
 
 const $ = (selector) => document.querySelector(selector);
 const query = new URLSearchParams(location.search);
 const gameId = query.get("game");
 const hosting = query.has("host");
-const spectating = !hosting && query.has("spectate");
+const replaying = !hosting && query.has("replay");
+const spectating = !hosting && !replaying && query.has("spectate");
 const resumeId = query.get("resume");
 const playerName = (localStorage.getItem("doomq:name") || "Marine").slice(0, 20);
 const peerId = hosting ? SERVER_ID : newPeerId(spectating);
@@ -59,6 +68,7 @@ const goodbyes = holdGoodbyes((packet) => inbox.push(packet));
 let hostLeft; // timer, from when the host's listing went away
 const lastSeen = new Map(); // peer -> time of its last packet, the host counts players with it
 const waiting = new Map(); // topic -> callback for its retained message
+const follows = new Map(); // topic -> callback for each of its messages
 let error = "The game crashed.";
 
 let fire = burn($("#loading .fire"));
@@ -110,6 +120,8 @@ async function arrived(payload) {
 
 function receive(topic, payload) {
   waiting.get(topic)?.(payload);
+  follows.get(topic)?.(payload);
+  if (replaying) return;
   if (topic === topics.join(gameId, peerId)) {
     arrived(payload);
   } else if (topic === topics.listing(gameId)) {
@@ -174,6 +186,10 @@ async function host(mqtt) {
     // With fewer, the missing players' marines leave the game.
     args = [...modeArgs(settings), "-loadgame", "0", "-nodes", String(players)];
   }
+  // Doom records the game for a replay, see doom/src/doom/d_replay.c, when
+  // anyone may watch it
+  if (settings.spectators) args.push("-recordreplay", REPLAY_DIR);
+  const replaySettings = { ...settings, host: playerName };
 
   let state = "waiting";
   const players = () => {
@@ -210,6 +226,7 @@ async function host(mqtt) {
     },
     // The broker cleared the listing as the connection went
     reconnected: announce,
+    replayed: (segment, data) => publishReplay(mqtt, gameId, segment, data, replaySettings),
     // Every player saved the same tic, the host shares its copy
     async saved(data) {
       const header = readSaveHeader(data);
@@ -254,6 +271,137 @@ async function guest(mqtt) {
   return { args: ["-connect", String(SERVER_ID)], files, hint: running ? "" : "The host starts the game once everyone has joined." };
 }
 
+const clock = (tics) => {
+  const seconds = Math.floor(tics / TICRATE);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+// A replay, see doom/src/doom/d_replay.c. Its segments are retained and
+// come one by one: all at once could be more than the broker queues for a
+// client. Those of a game that runs come again as it goes on.
+async function replay(mqtt) {
+  const found = await retained(mqtt, topics.replay(gameId));
+  let summary = found && parseReplay(found);
+  if (!summary) throw new Error("No such replay.");
+  // Its host lists the game in the lobby until it is over
+  let running = false;
+  const describeReplay = () => {
+    $("#title").textContent = summary.title;
+    const what = running ? "Replay of a running game" : "Replay";
+    $("#details").textContent = `${what} · ${MODES[summary.mode]} · ${summary.map} · ${summary.players} players`;
+  };
+  describeReplay();
+  follows.set(topics.listing(gameId), (payload) => {
+    running = parseListing(payload) !== null;
+    describeReplay();
+  });
+  mqtt.subscribe(topics.listing(gameId));
+
+  const bar = $("#replay");
+  const [pause, at, seek, length] = [".pause", ".at", ".seek", ".length"].map((selector) => bar.querySelector(selector));
+  const segments = []; // their headers, by number
+  const files = {};
+  let doom; // the module, once Doom has its files
+  let [first, end] = [0, 0];
+
+  async function store(segment, payload) {
+    const data = await gunzip(payload, MAX_REPLAY_BYTES).catch(() => null);
+    const header = data && readReplayHeader(data);
+    // Damaged, or no more than what came before
+    if (!header || header.tics <= (segments[segment]?.tics ?? -1)) return;
+    segments[segment] = header;
+    const path = `${REPLAY_DIR}/${segment}`;
+    if (doom) doom.FS.writeFile(path, data);
+    else files[path] = data;
+    first = segments[0]?.start ?? 0;
+    end = Math.max(...segments.filter(Boolean).map(({ start, tics }) => start + tics));
+    Object.assign(seek, { min: first, max: end });
+    length.textContent = clock(end);
+  }
+
+  // The retained segment, and every time its host publishes it again
+  const follow = (segment) =>
+    new Promise((resolve) => {
+      const topic = topics.replayData(gameId, segment);
+      const timer = setTimeout(resolve, 5_000);
+      follows.set(topic, (payload) =>
+        store(segment, payload).then(() => {
+          clearTimeout(timer);
+          resolve();
+        }),
+      );
+      mqtt.subscribe(topic).catch(resolve);
+    });
+  let followed = 1;
+  let following;
+  const followAll = () =>
+    (following ??= (async () => {
+      while (followed < summary.segments) await follow(followed++);
+      following = undefined;
+    })());
+
+  await follow(0);
+  if (!segments[0]) throw new Error("The replay is gone.");
+  followAll();
+  follows.set(topics.replay(gameId), (payload) => {
+    summary = parseReplay(payload) ?? summary;
+    describeReplay();
+    followAll();
+  });
+
+  let [speed, paused, dragging] = [1, false, false];
+  const play = () => doom?._D_ReplaySpeed(paused ? 0 : speed);
+  // The page's controls take no keys from Doom
+  const done = () => $("#canvas").focus();
+  pause.onclick = () => {
+    paused = !paused;
+    pause.textContent = paused ? "Play" : "Pause";
+    // Once more from the start
+    if (!paused && !running && doom?._D_ReplayTic() >= end) doom._D_ReplaySeek(first);
+    play();
+    done();
+  };
+  for (const button of bar.querySelectorAll("[data-speed]")) {
+    button.onclick = () => {
+      speed = Number(button.dataset.speed);
+      for (const other of bar.querySelectorAll("[data-speed]")) other.ariaPressed = String(other === button);
+      play();
+      done();
+    };
+  }
+  seek.oninput = () => {
+    dragging = true;
+    at.textContent = clock(seek.value);
+  };
+  seek.onchange = () => {
+    dragging = false;
+    doom?._D_ReplaySeek(Number(seek.value));
+    done();
+  };
+
+  return {
+    args: ["-playreplay", REPLAY_DIR],
+    files,
+    hint: "",
+    playingHint: "",
+    ready(Module) {
+      doom = Module;
+    },
+    started() {
+      bar.hidden = false;
+      setInterval(() => {
+        const tic = doom._D_ReplayTic();
+        if (!dragging) {
+          seek.value = tic;
+          at.textContent = clock(tic);
+        }
+        // The end of a game that is over, with every segment there
+        if (!paused && !running && segments.length >= summary.segments && tic >= end) pause.click();
+      }, 250);
+    },
+  };
+}
+
 function restoreSettings(FS) {
   for (const file of SETTINGS) {
     try {
@@ -276,7 +424,7 @@ function storeSettings(FS) {
 function startDoom(mqtt, role, { js, wasm, wad }) {
   let running = false;
   // On a phone the player's moves come from the screen, see touch.js
-  const touch = !spectating && onTouchScreen() ? touchControls($("#touch"), () => window.Module) : undefined;
+  const touch = !spectating && !replaying && onTouchScreen() ? touchControls($("#touch"), () => window.Module) : undefined;
   $("#game").classList.toggle("touch", Boolean(touch));
   // Doom's waiting room starts the game with Space
   $("#touch [data-action=start]").hidden = !hosting;
@@ -299,7 +447,13 @@ function startDoom(mqtt, role, { js, wasm, wad }) {
     bot: touch,
     onWatch: role.onWatch,
     // Whom a spectator watches, see G_Watching in doom/src/doom/g_game.c
-    onWatching: spectating ? (name) => ($("#hint").textContent = `Watching ${name}.`) : undefined,
+    onWatching: spectating || replaying ? (name) => ($("#hint").textContent = `Watching ${name}.`) : undefined,
+    // A segment of the replay that Doom records, see doom/src/doom/d_replay.c
+    onReplay(segment, path) {
+      const data = Module.FS.readFile(path);
+      Module.FS.unlink(path);
+      role.replayed?.(segment, data);
+    },
     // Compiled by files.js while the page waited
     instantiateWasm(imports, receive) {
       WebAssembly.instantiate(wasm, imports).then((instance) => receive(instance, wasm));
@@ -311,7 +465,12 @@ function startDoom(mqtt, role, { js, wasm, wad }) {
         FS.writeFile("freedoom1.wad", wad, { canOwn: true });
         restoreSettings(FS);
         FS.mkdir("saves");
-        for (const [path, data] of Object.entries(role.files)) FS.writeFile(path, data);
+        for (const [path, data] of Object.entries(role.files)) {
+          const dir = path.slice(0, path.lastIndexOf("/"));
+          if (dir) FS.mkdirTree(dir);
+          FS.writeFile(path, data);
+        }
+        role.ready?.(Module);
       },
     ],
     // Doom reports progress as "doom: <code>, <text>" lines on stdout
@@ -357,7 +516,7 @@ function startDoom(mqtt, role, { js, wasm, wad }) {
 }
 
 for (const a of document.querySelectorAll(".back")) a.href = link("./");
-$("#game").classList.toggle("spectating", spectating);
+$("#game").classList.toggle("spectating", spectating || replaying);
 // Leaving the page leaves the game, so the page's other links open beside it
 for (const a of document.querySelectorAll(".bar a:not(.back), footer a")) a.target = "_blank";
 
@@ -375,7 +534,9 @@ if (!isGameId(gameId) || (resumeId !== null && !isGameId(resumeId))) {
     // the guest to time out.
     const will = hosting
       ? { topic: topics.listing(gameId), payload: "", retain: true }
-      : { topic: topics.packet(gameId, SERVER_ID, peerId), payload: GOODBYE };
+      : replaying
+        ? undefined
+        : { topic: topics.packet(gameId, SERVER_ID, peerId), payload: GOODBYE };
     // A broker that restarts is back within seconds: the game stands still
     // meanwhile, and Doom sends again what went missing
     const mqtt = await MqttClient.connect(brokerUrl, { will, retry: RECONNECT_FOR });
@@ -394,10 +555,12 @@ if (!isGameId(gameId) || (resumeId !== null && !isGameId(resumeId))) {
       setStatus("Disconnected");
       fail("Lost connection to the broker.");
     };
-    for (const to of [peerId, ...(spectating ? [SPECTATORS] : [])]) await mqtt.subscribe(topics.inbox(gameId, to));
-    // A game may be running by the time Doom joins it
-    if (!hosting) await mqtt.subscribe(topics.join(gameId, peerId));
-    role = await (hosting ? host(mqtt) : guest(mqtt));
+    if (!replaying) {
+      for (const to of [peerId, ...(spectating ? [SPECTATORS] : [])]) await mqtt.subscribe(topics.inbox(gameId, to));
+      // A game may be running by the time Doom joins it
+      if (!hosting) await mqtt.subscribe(topics.join(gameId, peerId));
+    }
+    role = await (hosting ? host(mqtt) : replaying ? replay(mqtt) : guest(mqtt));
     const doom = await downloads;
     unwatch();
     startDoom(mqtt, role, doom);

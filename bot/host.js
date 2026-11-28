@@ -1,11 +1,11 @@
 // Hosts a DooMQ game, the way web/js/play.js does for a browser: it runs
 // Doom's server as peer 1, lists the game in the lobby until it is over and
-// publishes what goes on in it for spectators.
+// publishes what goes on in it for spectators, and its replay.
 // Nobody presses Space in a waiting room without a screen, so the game
 // starts by itself once enough players have joined.
 
 import { MqttClient } from "../web/js/mqtt.js";
-import { RECONNECT_FOR, SERVER_ID, doomArgs, isSpectator, maxPlayersFor, newGameId, topics } from "../web/js/protocol.js";
+import { RECONNECT_FOR, SERVER_ID, doomArgs, isSpectator, maxPlayersFor, newGameId, publishReplay, topics } from "../web/js/protocol.js";
 import { startDoom } from "./doom.js";
 import { network } from "./net.js";
 
@@ -65,11 +65,13 @@ export async function host({ broker, name, settings, players, bot, say, print })
   const announcing = setInterval(announce, ANNOUNCE_INTERVAL);
   say(`Hosting "${settings.title}" on ${settings.map}, game ${game}. It starts with ${players} players.`);
 
+  const replay = settings.spectators ? ["-recordreplay", "replay"] : [];
   await startDoom({
-    args: ["-server", "-servername", settings.title, ...doomArgs(settings), "-nodes", String(players), "-pet", name, "-savedir", "saves"],
+    args: ["-server", "-servername", settings.title, ...doomArgs(settings), "-nodes", String(players), "-pet", name, "-savedir", "saves", ...replay],
     bot,
     net,
     watch: settings.spectators ? (seen) => mqtt.publish(topics.watch(game), JSON.stringify(seen)) : undefined,
+    replay: (segment, data) => publishReplay(mqtt, game, segment, data, { ...settings, host: name }),
     exited: over.resolve,
     print(line) {
       print(line);

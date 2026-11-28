@@ -8,11 +8,14 @@
 //   doomq/savedata/<game>            retained savegame file
 //   doomq/watch/<game>               what spectators see, a few times a second
 //   doomq/join/<game>/<peer>         the running game for a peer who joins it
+//   doomq/replays/<game>             retained summary of the game's replay
+//   doomq/replaydata/<game>/<n>      retained segment n of the replay
 //
 // The host runs the Doom server in its browser and is always peer 1. It
 // shares the game's saves, which a resumed game loads on every player's side,
-// and what goes on in the game.
+// what goes on in the game, and its replay.
 
+import { gzip } from "./gzip.js";
 import { randomHex } from "./mqtt.js";
 
 export const SERVER_ID = 1;
@@ -25,6 +28,16 @@ export const maxPlayersFor = (mode) => (mode === "coop" ? 4 : MAX_PLAYERS);
 // Savegames hold eight players since deathmatch took eight: older ones
 // don't load
 export const SAVE_FORMAT = 2;
+
+// Replays: their summaries, and the segments that Doom writes, see
+// doom/src/doom/d_replay.c, which start with "DQRP" and this version
+export const REPLAY_FORMAT = 1;
+const REPLAY_HEADER_SIZE = 263;
+// A day of segments of two minutes
+export const MAX_REPLAY_SEGMENTS = 720;
+// Doom makes a new segment before its moves are 256 KB, the snapshot it
+// starts with is up to 400 KB
+export const MAX_REPLAY_BYTES = 1024 * 1024;
 
 // For how long peers try to get a lost connection to the broker back, as
 // when the broker restarts. Doom drops a peer it hasn't heard from for 10 s,
@@ -43,6 +56,9 @@ export const topics = {
   watching: "doomq/watch/+",
   watch: (game) => `doomq/watch/${game}`,
   join: (game, peer) => `doomq/join/${game}/${peer}`,
+  replays: "doomq/replays/+",
+  replay: (game) => `doomq/replays/${game}`,
+  replayData: (game, segment) => `doomq/replaydata/${game}/${segment}`,
 };
 
 export const MODES = { coop: "Co-op", deathmatch: "Deathmatch", altdeath: "Deathmatch 2.0" };
@@ -117,6 +133,22 @@ export function parseSave(payload) {
   return valid ? save : null;
 }
 
+export function parseReplay(payload) {
+  const replay = parseJson(payload);
+  const valid =
+    validGame(replay) &&
+    replay.format === REPLAY_FORMAT &&
+    replay.players >= 1 &&
+    replay.players <= MAX_PLAYERS &&
+    Number.isInteger(replay.tics) &&
+    replay.tics >= 0 &&
+    Number.isInteger(replay.segments) &&
+    replay.segments >= 1 &&
+    replay.segments <= MAX_REPLAY_SEGMENTS &&
+    Number.isFinite(replay.savedAt);
+  return valid ? replay : null;
+}
+
 // What a host publishes for spectators, see doom/src/doom/d_watch.c
 export function parseWatch(payload) {
   const watch = parseJson(payload);
@@ -158,6 +190,38 @@ export function saveMatches(data, { skill, map }, players) {
 export function deleteSave(mqtt, game) {
   mqtt.publish(topics.save(game), "", { retain: true });
   mqtt.publish(topics.saveData(game), "", { retain: true });
+}
+
+// A segment of a replay begins with "DQRP", its version, the most players
+// in the game at once, the tic it starts at and how many tics it has
+export function readReplayHeader(data) {
+  const magic = String.fromCharCode(...data.subarray(0, 4));
+  if (data.length < REPLAY_HEADER_SIZE || magic !== "DQRP" || data[4] !== REPLAY_FORMAT) return null;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  return { players: data[5], start: view.getInt32(6), tics: view.getInt32(10) };
+}
+
+// Segment n of the host's replay, as Doom wrote it, with a summary for
+// the lobby. The segment first, so that the summary never tells of one
+// that isn't there.
+export async function publishReplay(mqtt, game, segment, data, settings) {
+  const header = readReplayHeader(data);
+  if (!header) return;
+  mqtt.publish(topics.replayData(game, segment), await gzip(data), { retain: true });
+  const summary = {
+    ...settings,
+    players: header.players,
+    tics: header.start + header.tics,
+    segments: segment + 1,
+    savedAt: Date.now(),
+    format: REPLAY_FORMAT,
+  };
+  mqtt.publish(topics.replay(game), JSON.stringify(summary), { retain: true });
+}
+
+export function deleteReplay(mqtt, game, segments) {
+  mqtt.publish(topics.replay(game), "", { retain: true });
+  for (let n = 0; n < segments; n++) mqtt.publish(topics.replayData(game, n), "", { retain: true });
 }
 
 export function modeArgs(settings) {

@@ -66,10 +66,12 @@ test("only DooMQ's topics get through", async () => {
   a.publish("doomq/lobby/game", "delivered");
   a.publish("doomq/watch/game", "delivered");
   a.publish("doomq/join/game/2", "delivered");
+  a.publish("doomq/replaydata/game/0", "delivered");
+  a.publish("doomq/replaydata/game", "dropped");
   await new Promise((resolve) => setTimeout(resolve, 500));
   a.close();
   b.close();
-  assert.deepEqual(received, ["doomq/lobby/game", "doomq/watch/game", "doomq/join/game/2"]);
+  assert.deepEqual(received, ["doomq/lobby/game", "doomq/watch/game", "doomq/join/game/2", "doomq/replaydata/game/0"]);
 });
 
 test("a run leaves running games and saves alone", { timeout: 10_000 }, async () => {

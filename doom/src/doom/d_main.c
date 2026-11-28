@@ -85,6 +85,7 @@ void Reload_Check(void);
 #include "statdump.h"
 
 #include "d_main.h"
+#include "d_replay.h"
 #include "d_watch.h"
 
 //
@@ -401,7 +402,10 @@ EMSCRIPTEN_KEEPALIVE void D_RunFrame()
     // frame syncronous IO operations
     I_StartFrame();
 
-    TryRunTics(); // will run at least one tic
+    if (D_PlayingReplay())
+        D_ReplayFrame();
+    else
+        TryRunTics(); // will run at least one tic
     D_Watch();
 
     S_UpdateSounds(players[drone ? displayplayer : consoleplayer].mo); // move positional sounds

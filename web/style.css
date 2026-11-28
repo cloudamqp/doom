@@ -373,7 +373,7 @@ progress::-moz-progress-bar {
 .board {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;
-  grid-template-areas: "games create" "saved create";
+  grid-template-areas: "games create" "saved create" "replayed create";
   align-items: start;
   gap: 24px;
   max-width: 1280px;
@@ -391,6 +391,10 @@ progress::-moz-progress-bar {
 
 #saved {
   grid-area: saved;
+}
+
+#replayed {
+  grid-area: replayed;
 }
 
 /* A terminal window, as on lavinmq.com */
@@ -954,6 +958,55 @@ pre.terminal i {
   width: min(50%, 22rem);
 }
 
+/* A replay's controls, a status bar under the screen */
+#replay {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--rim);
+  color: var(--dust);
+  font: 24px/1 var(--pixel);
+}
+
+#replay[hidden] {
+  display: none;
+}
+
+#replay button {
+  padding: 4px 12px 2px;
+  border-radius: 8px;
+  font-size: 22px;
+}
+
+#replay .pause {
+  min-width: 4.2em;
+}
+
+#replay .seek {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--fire);
+}
+
+#replay .speeds {
+  display: flex;
+  gap: 4px;
+}
+
+#replay .speeds button[aria-pressed="false"] {
+  background: var(--night);
+  color: var(--smoke);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+
+#replay .speeds button[aria-pressed="false"]:hover {
+  color: var(--bone);
+}
+
 #hint {
   color: var(--dust);
   text-align: center;
@@ -1173,14 +1226,35 @@ footer a:hover {
   }
   .board {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "games" "create" "saved";
+    grid-template-areas: "games" "create" "saved" "replayed";
   }
 }
 
 @media (max-width: 640px) {
+  /* The timeline gets a row of its own */
+  #replay {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    padding: 10px 12px;
+  }
+
+  #replay .seek {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  #replay .length {
+    margin-right: auto;
+  }
+
+  #replay .length::before {
+    content: "/ ";
+  }
+
   /* Host, mode and skill can wait for a bigger screen */
   #games :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(5)),
-  #saves :is(th, td):is(:nth-child(2), :nth-child(3)) {
+  #saves :is(th, td):is(:nth-child(2), :nth-child(3)),
+  #replays :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(6)) {
     display: none;
   }
 
