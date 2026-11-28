@@ -792,6 +792,7 @@ td .watch:hover {
 
 .mapping td:last-child {
   text-align: left;
+  white-space: normal;
 }
 
 .mapping td:nth-child(2) {
