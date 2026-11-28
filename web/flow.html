@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#141414" />
     <title>Message flow · DooMQ</title>
-    <meta name="description" content="Every message DooMQ's games send through LavinMQ, live: Doom packets, lobby listings, spectator snapshots and saves." />
+    <meta name="description" content="Every message DooMQ's games send through LavinMQ, live: Doom packets, lobby listings, spectator snapshots, saves and replays." />
     <!-- How a link to the page shows in Slack and the like -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="DooMQ" />
     <meta property="og:title" content="Message flow · DooMQ" />
-    <meta property="og:description" content="Every message DooMQ's games send through LavinMQ, live: Doom packets, lobby listings, spectator snapshots and saves." />
+    <meta property="og:description" content="Every message DooMQ's games send through LavinMQ, live: Doom packets, lobby listings, spectator snapshots, saves and replays." />
     <meta property="og:url" content="https://doom.lavinmq.com/flow.html" />
     <meta property="og:image" content="https://doom.lavinmq.com/img/preview.png" />
     <meta property="og:image:width" content="1200" />
@@ -46,12 +46,12 @@
           <h2 id="broker-name">LavinMQ</h2>
           <p class="rate"><strong id="rate">0</strong> messages a second<span id="volume"></span></p>
         </div>
-        <canvas id="map" role="img" aria-label="Messages on their way from the players, through the broker, to the players, the lobby, spectators and saves"></canvas>
+        <canvas id="map" role="img" aria-label="Messages on their way from the players, through the broker, to the players, the lobby, spectators, saves and replays"></canvas>
         <ul class="key" aria-label="Kinds of messages">
           <li data-kind="packets">Doom packets</li>
           <li data-kind="listings">Lobby listings</li>
           <li data-kind="snapshots">Spectator snapshots</li>
-          <li data-kind="saves">Saves</li>
+          <li data-kind="saves">Saves and replays</li>
           <li data-kind="joins">Games for newcomers</li>
           <li class="note">A busy line shows a dot for some of its messages, not all.</li>
         </ul>

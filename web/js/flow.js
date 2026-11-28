@@ -24,15 +24,18 @@ import {
 } from "./doomq.js";
 
 // Colors checked for color blindness as a set on the window's surface; saves
-// and joins are rare and also drawn as rings
+// and joins are rare and also drawn as rings. Saves and replays are both
+// games kept for later: one kind, as a color of their own would be one too
+// many to tell apart. Only their summaries are counted: the games themselves
+// are retained, and subscribing would bring every one of them at once.
 const KINDS = {
-  packets: { label: "Doom packets", filter: "doomq/games/+/+/+", color: "#e76624" },
-  listings: { label: "Lobby listings", filter: "doomq/lobby/+", color: "#00a888" },
-  snapshots: { label: "Spectator snapshots", filter: "doomq/watch/+", color: "#338ced" },
-  saves: { label: "Saves", filter: "doomq/saves/+", color: "#d9d6ce" },
-  joins: { label: "Games for newcomers", filter: "doomq/join/+/+", color: "#c75fc0" },
+  packets: { label: "Doom packets", filters: ["doomq/games/+/+/+"], color: "#e76624" },
+  listings: { label: "Lobby listings", filters: ["doomq/lobby/+"], color: "#00a888" },
+  snapshots: { label: "Spectator snapshots", filters: ["doomq/watch/+"], color: "#338ced" },
+  saves: { label: "Saves and replays", filters: ["doomq/saves/+", "doomq/replays/+"], color: "#d9d6ce" },
+  joins: { label: "Games for newcomers", filters: ["doomq/join/+/+"], color: "#c75fc0" },
 };
-const KIND_OF_LEVEL = { games: "packets", lobby: "listings", watch: "snapshots", saves: "saves", join: "joins" };
+const KIND_OF_LEVEL = { games: "packets", lobby: "listings", watch: "snapshots", saves: "saves", replays: "saves", join: "joins" };
 const RINGS = new Set(["saves", "joins"]);
 
 // Doom's packet types, see doom/src/net_defs.h; reliable ones have the top bit
@@ -156,7 +159,7 @@ new ResizeObserver(() => {
 const AUDIENCE = {
   listings: { label: "Lobby", angle: Math.PI + 0.6 },
   snapshots: { label: "Watching from above", angle: Math.PI },
-  saves: { label: "Saves, kept", angle: Math.PI - 0.6 },
+  saves: { label: "Kept for later", angle: Math.PI - 0.6 },
 };
 
 function shown() {
@@ -331,7 +334,7 @@ function bytesPerSecond(bytes) {
 // A tile per kind, with its last minute as a line, on a scale of its own
 
 const tiles = new Map();
-for (const [kind, { label: name, filter, color }] of Object.entries(KINDS)) {
+for (const [kind, { label: name, filters, color }] of Object.entries(KINDS)) {
   const tile = document.createElement("article");
   tile.className = "kind";
   tile.dataset.kind = kind;
@@ -348,7 +351,7 @@ for (const [kind, { label: name, filter, color }] of Object.entries(KINDS)) {
     </div>
     <code></code>`;
   tile.querySelector("h3").textContent = name;
-  tile.querySelector("code").textContent = filter;
+  tile.querySelector("code").textContent = filters.join(" ");
   $("#kinds").append(tile);
   tiles.set(kind, tile);
 
@@ -507,7 +510,7 @@ try {
   mqtt.onreconnect = () => setStatus("Connected", true);
   mqtt.onclose = () => setStatus("Disconnected from broker, reload to retry");
   mqtt.onmessage = receive;
-  for (const { filter } of Object.values(KINDS)) await mqtt.subscribe(filter);
+  for (const filter of Object.values(KINDS).flatMap(({ filters }) => filters)) await mqtt.subscribe(filter);
   setInterval(tick, 1000);
   setInterval(tail, 150);
 } catch (error) {
