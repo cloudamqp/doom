@@ -27,7 +27,7 @@ function render() {
 for (const a of document.querySelectorAll('a[href="./"]')) a.href = link("./");
 
 try {
-  const mqtt = await MqttClient.connect(brokerUrl);
+  const mqtt = await MqttClient.connect(brokerUrl());
   setStatus("Connected", true);
   mqtt.onclose = () => setStatus("Disconnected from broker");
   mqtt.onmessage = (topic, payload) => {

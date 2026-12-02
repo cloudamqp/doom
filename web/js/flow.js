@@ -497,14 +497,14 @@ function tick() {
   renderGames();
 }
 
-if (regions.length > 1) $("#broker-name").textContent = `LavinMQ, ${regionName(region)}`;
+if (regions.length > 1) $("#broker-name").textContent = `LavinMQ, ${regionName(region())}`;
 for (const a of document.querySelectorAll('a[href="./"], .bar a.nav')) a.href = link(a.getAttribute("href"));
 renderTiles();
 renderGames();
 requestAnimationFrame(draw);
 
 try {
-  const mqtt = await MqttClient.connect(brokerUrl, { retry: RECONNECT_FOR });
+  const mqtt = await MqttClient.connect(brokerUrl(), { retry: RECONNECT_FOR });
   setStatus("Connected", true);
   mqtt.ondrop = () => setStatus("Reconnecting…");
   mqtt.onreconnect = () => setStatus("Connected", true);

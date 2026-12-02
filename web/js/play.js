@@ -539,7 +539,7 @@ if (!isGameId(gameId) || (resumeId !== null && !isGameId(resumeId))) {
         : { topic: topics.packet(gameId, SERVER_ID, peerId), payload: GOODBYE };
     // A broker that restarts is back within seconds: the game stands still
     // meanwhile, and Doom sends again what went missing
-    const mqtt = await MqttClient.connect(brokerUrl, { will, retry: RECONNECT_FOR });
+    const mqtt = await MqttClient.connect(brokerUrl(), { will, retry: RECONNECT_FOR });
     let role;
     mqtt.onmessage = receive;
     setStatus("Connected", true);

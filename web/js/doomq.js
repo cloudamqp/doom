@@ -11,21 +11,29 @@ const params = new URLSearchParams(location.search);
 // Every region has a broker, and games, of its own, see config.js. ?region=
 // picks one by its code and sticks to links, so a game's address takes
 // everyone to its broker. Without it, the region picked last in the lobby,
-// else the first.
+// else the first. The lobby opens games of every region in the page, so
+// the address is read again each time.
 export const regions = Object.keys(config.brokers);
-const asked = params.get("region") ?? localStorage.getItem("doomq:region");
-export const region = regions.includes(asked) ? asked : regions[0];
 export const regionName = (code) => config.names?.[code] ?? code;
+
+export function region() {
+  const asked = new URLSearchParams(location.search).get("region") ?? localStorage.getItem("doomq:region");
+  return regions.includes(asked) ? asked : regions[0];
+}
 
 // ?broker=wss://user:pass@host/mqtt overrides config.js where that allows
 // it, and sticks to links
 const brokerFromAddress = config.brokerFromAddress ? params.get("broker") : null;
-export const brokerUrl = brokerFromAddress ?? config.brokers[region];
+export const brokerUrl = (code = region()) => brokerFromAddress ?? config.brokers[code];
+// The regions whose brokers the lobby lists games from: the one there is
+// when the address picks it
+export const brokerRegions = brokerFromAddress ? [region()] : regions;
 
 export function link(path, query = {}) {
   const url = new URL(path, location.href);
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-  if (regions.length > 1 && !url.searchParams.has("region")) url.searchParams.set("region", region);
+  if (regions.length < 2) url.searchParams.delete("region");
+  else if (!url.searchParams.has("region")) url.searchParams.set("region", region());
   if (brokerFromAddress !== null) url.searchParams.set("broker", brokerFromAddress);
   return url.href;
 }

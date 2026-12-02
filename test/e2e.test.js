@@ -9,7 +9,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { MqttClient } from "../web/js/mqtt.js";
-import { cutConnections } from "./broker.js";
+import { cutConnections, otherRegion } from "./broker.js";
 
 const WEB_URL = process.env.WEB_URL ?? "http://localhost:8080";
 const BROKER_URL = process.env.BROKER_URL ?? "ws://guest:guest@localhost:15672/mqtt";
@@ -872,44 +872,95 @@ test("an address only picks the broker where the config lets it", async () => {
   assert.equal(new URL(await development.$eval("#watch-all", (a) => a.href)).searchParams.get("broker"), "ws://localhost:9/mqtt");
 });
 
-// Every region has a broker, and games, of its own
-test("the lobby picks a region, and its links keep to it", async () => {
+// A page with config.js as written for these brokers, see bin/configure-broker.js
+async function withRegions(brokers) {
   const context = await browser.createBrowserContext();
   contexts.push(context);
   const page = await context.newPage();
-  // Sydney's broker doesn't answer, which tells the two apart
-  const config = { brokers: { ams: BROKER_URL, syd: "ws://localhost:9/mqtt" }, names: { ams: "Amsterdam", syd: "Sydney" } };
+  const config = { brokers, names: { ams: "Amsterdam", syd: "Sydney" } };
   await page.setRequestInterception(true);
   page.on("request", (request) =>
     request.url().endsWith("/js/config.js")
       ? request.respond({ contentType: "text/javascript", body: `export default ${JSON.stringify(config)};` })
       : request.continue(),
   );
-  const status = () => page.$eval("#status", (status) => status.textContent);
+  return page;
+}
+
+// Publishes a listing, retained, until the test is over
+async function listGame(url, title) {
+  const id = Date.now().toString(16).padStart(12, "0").slice(-12);
+  const game = { title, host: "Ozzy", mode: "coop", skill: 3, map: "E1M1", monsters: true, players: 1, maxPlayers: 4, state: "waiting" };
+  const mqtt = await MqttClient.connect(url);
+  mqtt.publish(`doomq/lobby/${id}`, JSON.stringify(game), { retain: true });
+  return async () => {
+    mqtt.publish(`doomq/lobby/${id}`, "", { retain: true });
+    await sleep(100);
+    mqtt.close();
+  };
+}
+
+// Every region has a broker, and games, of its own
+test("the lobby lists the games of every region, and starts new ones in the one picked", async () => {
+  const sydney = await otherRegion();
+  const page = await withRegions({ ams: BROKER_URL, syd: sydney });
+  const title = `Down under ${Date.now().toString(36)}`;
+  const unlist = await listGame(sydney, title);
   const regionOf = async (selector) => new URL(await page.$eval(selector, (a) => a.href)).searchParams.get("region");
 
-  // The first region to start with
-  await page.goto(`${WEB_URL}/index.html`);
-  await page.waitForFunction(() => document.querySelector("#status").textContent === "Connected");
-  assert.equal(await page.$eval("#regions", (label) => label.hidden), false);
-  assert.deepEqual(await page.$$eval("#region option", (options) => options.map((o) => `${o.value} ${o.textContent}`)), ["ams Amsterdam", "syd Sydney"]);
-  assert.equal(await page.$eval("#region", (select) => select.value), "ams");
-  assert.equal(await regionOf("#watch-all"), "ams");
+  try {
+    await page.goto(`${WEB_URL}/index.html`);
+    await page.waitForFunction(() => document.querySelector("#status").textContent === "Connected");
+    const row = await page.waitForSelector(listing(title));
+    assert.match(await rowText(row), /\tSydneySYD\tJoinSpectate$/);
+    assert.equal(await regionOf(action(title, "Join")), "syd");
+    assert.deepEqual(await page.$$eval("#games th", (ths) => ths.map((th) => (th.hidden ? "" : th.textContent))), [
+      ..."Game Host Mode Map Skill Players Region".split(" "),
+      "",
+    ]);
 
-  // Picking another opens its lobby, on its broker
-  await Promise.all([page.waitForNavigation(), page.select("#region", "syd")]);
-  await page.waitForFunction(() => document.querySelector("#status").textContent !== "Connecting…");
-  assert.match(await status(), /Could not connect to ws:\/\/localhost:9\//);
-  assert.equal(new URL(page.url()).searchParams.get("region"), "syd");
-  assert.equal(await regionOf("#watch-all"), "syd");
+    // New games start in the region picked, Amsterdam to start with
+    assert.deepEqual(await page.$$eval("#region option", (options) => options.map((o) => `${o.value} ${o.textContent}`)), ["ams Amsterdam", "syd Sydney"]);
+    assert.equal(await page.$eval("#region", (select) => select.value), "ams");
+    assert.equal(await regionOf("#watch-all"), "ams");
+    await page.select("#region", "syd");
+    assert.equal(new URL(page.url()).search, "", "the lobby stays");
+    assert.equal(await regionOf("#watch-all"), "syd");
 
-  // The next visit starts there, a link to a game in another region doesn't
-  await page.goto(`${WEB_URL}/index.html`);
-  await page.waitForFunction(() => document.querySelector("#region").value === "syd");
-  await page.goto(`${WEB_URL}/index.html?region=ams`);
-  await page.waitForFunction(() => document.querySelector("#status").textContent === "Connected");
-  await page.goto(`${WEB_URL}/index.html`);
-  await page.waitForFunction(() => document.querySelector("#region").value === "syd");
+    // On Sydney's broker
+    const mqtt = await MqttClient.connect(sydney);
+    const listed = new Promise((resolve) => (mqtt.onmessage = (topic, payload) => payload.length && resolve(JSON.parse(new TextDecoder().decode(payload)))));
+    await page.click("#quick button");
+    await page.waitForFunction(() => location.search.includes("game="));
+    const game = new URL(page.url()).searchParams;
+    assert.equal(game.get("region"), "syd");
+    await mqtt.subscribe(`doomq/lobby/${game.get("game")}`);
+    assert.equal((await listed).state, "waiting");
+    mqtt.close();
+
+    // The next visit starts there, and so does watching all games
+    await page.goto(`${WEB_URL}/index.html`);
+    await page.waitForFunction(() => document.querySelector("#region").value === "syd");
+    await page.goto(`${WEB_URL}/index.html?watch=`);
+    await page.waitForFunction(() => document.querySelector("#watch h1").textContent === "Spectating in Sydney");
+    assert.equal(await page.$eval("#nothing", (p) => p.textContent), "No games in progress in Sydney right now. This page shows them as soon as they start.");
+  } finally {
+    await unlist();
+  }
+});
+
+test("the lobby lists the games of the regions it reaches, and tells of the others", async () => {
+  const page = await withRegions({ ams: BROKER_URL, syd: "ws://localhost:9/mqtt" });
+  const title = `Up over ${Date.now().toString(36)}`;
+  const unlist = await listGame(BROKER_URL, title);
+  try {
+    await page.goto(`${WEB_URL}/index.html`);
+    assert.match(await rowText(await page.waitForSelector(listing(title))), /\tAmsterdamAMS\tJoinSpectate$/);
+    await page.waitForFunction(() => document.querySelector("#status").textContent !== "Connecting…");
+    assert.match(await page.$eval("#status", (status) => status.textContent), /^Sydney: Could not connect to ws:\/\/localhost:9\//);
+  } finally {
+    await unlist();
+  }
 });
 
 // Anyone can publish listings, also for games that don't exist

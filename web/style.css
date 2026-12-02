@@ -504,6 +504,11 @@ td .button + .button {
   margin: 0;
 }
 
+td.region abbr {
+  display: none;
+  text-decoration: none;
+}
+
 td .muted {
   color: var(--smoke);
   font-size: 15px;
@@ -1256,6 +1261,23 @@ footer a:hover {
   #saves :is(th, td):is(:nth-child(2), :nth-child(3)),
   #replays :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(6)) {
     display: none;
+  }
+
+  /* And the map, where the region needs the room */
+  :is(#games, #saves, #replays):has(th.region:not([hidden])) :is(th, td):nth-child(4) {
+    display: none;
+  }
+
+  :is(#games, #saves, #replays) :is(th, td) {
+    padding-inline: 10px;
+  }
+
+  td.region span {
+    display: none;
+  }
+
+  td.region abbr {
+    display: inline;
   }
 
   .hero {

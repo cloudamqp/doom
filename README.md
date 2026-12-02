@@ -43,12 +43,13 @@ their tab.
 
 Every player's packets go through the broker, so a game plays best on a
 broker near its players. `web/js/config.js` can list a broker per region,
-each with games and saves of its own. A region goes by the airport code of a
-city nearby in addresses, and by its name in the lobby. The lobby offers the
-regions when there is more than one: players start in the first, or in the
-one they picked last, and a game's address carries its region
-(`?region=ams`), so everyone who follows it gets to the same broker. Bots go
-by the address too.
+each with games, saves and replays of its own. A region goes by the airport
+code of a city nearby in addresses, and by its name in the lobby. With more
+than one, the lobby connects to every region's broker and lists them all,
+with their regions, and new games start in the region picked: the first, or
+the one picked last. A game's address carries its region (`?region=ams`), so
+everyone who follows it gets to the same broker. Bots go by the address too,
+and so does watching all games, which shows a region's.
 
 ### When the broker restarts
 

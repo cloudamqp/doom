@@ -14,3 +14,18 @@ export async function cutConnections() {
   const connections = (await (await fetch(api, { headers })).json()).filter((connection) => connection.vhost === vhost);
   await Promise.all(connections.map(({ name }) => fetch(`${api}/${encodeURIComponent(name)}`, { method: "DELETE", headers })));
 }
+
+// The broker of another region: a vhost of its own on the broker under test,
+// for the user of BROKER_URL
+export async function otherRegion(vhost = "doomq-other-region") {
+  const url = new URL(BROKER_URL);
+  const [user, pass] = [url.username, url.password].map(decodeURIComponent);
+  const name = user.split(":").pop();
+  const api = `${url.protocol === "wss:" ? "https" : "http"}://${url.host}/api`;
+  const headers = { authorization: `Basic ${btoa(`${name}:${pass}`)}`, "content-type": "application/json" };
+  await fetch(`${api}/vhosts/${encodeURIComponent(vhost)}`, { method: "PUT", headers });
+  const permissions = JSON.stringify({ configure: ".*", write: ".*", read: ".*" });
+  await fetch(`${api}/permissions/${encodeURIComponent(vhost)}/${encodeURIComponent(name)}`, { method: "PUT", headers, body: permissions });
+  url.username = encodeURIComponent(`${vhost}:${name}`);
+  return url.href;
+}

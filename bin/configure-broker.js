@@ -8,8 +8,9 @@
 //
 // A region goes by a code in addresses (?region=ams), the airport code of a
 // city nearby, and by its name in the lobby, which is the code unless
-// given. Players pick a region in the lobby, and start in the first. A
-// broker without a region goes by its host.
+// given. The lobby lists every region's games, and players pick the region
+// for a new one, the first to start with. A broker without a region goes by
+// its host.
 //
 // Every run sets up the doomq vhost on every broker in place, games and
 // saves and all, and sets the doomq user's password, to $DOOMQ_PASSWORD or

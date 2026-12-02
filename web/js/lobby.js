@@ -7,6 +7,7 @@ import {
   MODES,
   RECONNECT_FOR,
   SKILLS,
+  brokerRegions,
   brokerUrl,
   canJoin,
   deleteReplay,
@@ -39,13 +40,17 @@ const MAX_REPLAYS_SHOWN = 20;
 const MIN_REPLAY_TICS = 30 * 35;
 
 const $ = (selector) => document.querySelector(selector);
-const games = new Map(); // id -> { game, seen }
-const saves = new Map(); // id -> save summary
-const replays = new Map(); // id -> replay summary
-const resumes = new Map(); // save id -> id of the game that resumes it
+// Every region's broker has games of its own, and the lobby lists them all
+const lobbies = brokerRegions.map((code) => ({
+  region: code,
+  games: new Map(), // id -> { game, seen }
+  saves: new Map(), // id -> save summary
+  replays: new Map(), // id -> replay summary
+  status: "Connecting…",
+}));
+const regional = lobbies.length > 1;
+const resumes = new Map(); // "<region>/<save id>" -> id of the game that resumes it
 const fire = burn($(".hero .fire"));
-let mqtt;
-let pruning;
 let leaving = false; // a game opened in this page
 
 function keep(known, id, value) {
@@ -64,17 +69,31 @@ function fillSelect(select, options, selected) {
 
 function row(cells, ...actions) {
   const tr = element("tr");
-  tr.append(...cells.map((text) => element("td", text)), element("td"));
+  tr.append(...cells.map((cell) => (cell instanceof Node ? cell : element("td", cell))), element("td"));
   tr.lastChild.append(...actions);
   return tr;
 }
 
+// What there is of a kind in every region, as [lobby, id, value]
+const all = (kind) => lobbies.flatMap((lobby) => [...lobby[kind]].map(([id, value]) => [lobby, id, value]));
+// Where there is more than one region, a row ends in its own: its name, or
+// its code on a small screen
+function inRegion(lobby, cells) {
+  if (!regional) return cells;
+  const name = regionName(lobby.region);
+  const td = element("td", undefined, { className: "region" });
+  td.append(element("span", name), element("abbr", lobby.region.toUpperCase(), { title: name }));
+  return [...cells, td];
+}
+// To the region's broker
+const linkIn = (lobby, query) => link("./", { ...query, region: lobby.region });
+
 // Join while there's room, and once the game runs if its host lets players
 // join then. Spectate in game, and watch from above once it runs, unless the
 // host keeps the game to the players.
-function gameActions(id, game) {
+function gameActions(lobby, id, game) {
   const watchable = game.spectators !== false;
-  const button = (text, query, className = "button in-page") => element("a", text, { href: link("./", query), className });
+  const button = (text, query, className = "button in-page") => element("a", text, { href: linkIn(lobby, query), className });
   const actions = [];
   if (canJoin(game)) actions.push(button("Join", { game: id }));
   if (watchable) actions.push(button("Spectate", { game: id, spectate: 1 }, "button watch in-page"));
@@ -103,42 +122,43 @@ function length(tics) {
 }
 
 function render() {
-  const gameRows = [...games.entries()]
-    .sort(([, a], [, b]) => a.game.title.localeCompare(b.game.title))
-    .map(([id, { game }]) => {
-      const cells = [game.title, game.host, MODES[game.mode], game.map, SKILLS[game.skill - 1]];
-      return row([...cells.map((text) => text.slice(0, 40)), `${game.players}/${game.maxPlayers}`], ...gameActions(id, game));
+  const gameRows = all("games")
+    .sort(([, , a], [, , b]) => a.game.title.localeCompare(b.game.title))
+    .map(([lobby, id, { game }]) => {
+      const cells = [game.title, game.host, MODES[game.mode], game.map, SKILLS[game.skill - 1]].map((text) => text.slice(0, 40));
+      return row(inRegion(lobby, [...cells, `${game.players}/${game.maxPlayers}`]), ...gameActions(lobby, id, game));
     });
   replaceRows($("#games tbody"), gameRows);
   $("#empty").hidden = gameRows.length > 0;
 
   // A game that is still running, or already being resumed, can't be resumed
-  const busy = new Set([...games.entries()].flatMap(([id, { game }]) => [id, game.resumedFrom]));
-  const saveRows = [...saves.entries()]
-    .filter(([id]) => !busy.has(id))
-    .sort(([, a], [, b]) => b.savedAt - a.savedAt)
+  const busy = new Set(all("games").flatMap(([lobby, id, { game }]) => [id, game.resumedFrom].map((of) => `${lobby.region}/${of}`)));
+  const saveRows = all("saves")
+    .filter(([lobby, id]) => !busy.has(`${lobby.region}/${id}`))
+    .sort(([, , a], [, , b]) => b.savedAt - a.savedAt)
     .slice(0, MAX_SAVES_SHOWN)
-    .map(([id, save]) => {
-      if (!resumes.has(id)) resumes.set(id, newGameId());
+    .map(([lobby, id, save]) => {
+      const key = `${lobby.region}/${id}`;
+      if (!resumes.has(key)) resumes.set(key, newGameId());
       const resume = element("a", "Resume", {
-        href: link("./", { game: resumes.get(id), host: 1, resume: id }),
+        href: linkIn(lobby, { game: resumes.get(key), host: 1, resume: id }),
         className: "button in-page",
       });
-      const cells = [save.title, save.host, MODES[save.mode], save.map];
-      return row([...cells.map((text) => text.slice(0, 40)), String(save.players), ago(save.savedAt)], resume);
+      const cells = [save.title, save.host, MODES[save.mode], save.map].map((text) => text.slice(0, 40));
+      return row(inRegion(lobby, [...cells, String(save.players), ago(save.savedAt)]), resume);
     });
   replaceRows($("#saves tbody"), saveRows);
   $("#saved").hidden = saveRows.length === 0;
 
-  const replayRows = [...replays.entries()]
-    .filter(([, replay]) => replay.tics >= MIN_REPLAY_TICS)
-    .sort(([, a], [, b]) => b.savedAt - a.savedAt)
+  const replayRows = all("replays")
+    .filter(([, , replay]) => replay.tics >= MIN_REPLAY_TICS)
+    .sort(([, , a], [, , b]) => b.savedAt - a.savedAt)
     .slice(0, MAX_REPLAYS_SHOWN)
-    .map(([id, replay]) => {
-      const watch = element("a", "Watch", { href: link("./", { game: id, replay: 1 }), className: "button watch in-page" });
+    .map(([lobby, id, replay]) => {
+      const watch = element("a", "Watch", { href: linkIn(lobby, { game: id, replay: 1 }), className: "button watch in-page" });
       const cells = [replay.title, replay.host, MODES[replay.mode], replay.map].map((text) => text.slice(0, 40));
-      const played = games.get(id)?.game.state === "playing" ? "now" : ago(replay.savedAt);
-      return row([...cells, length(replay.tics), played], watch);
+      const played = lobby.games.get(id)?.game.state === "playing" ? "now" : ago(replay.savedAt);
+      return row(inRegion(lobby, [...cells, length(replay.tics), played]), watch);
     });
   replaceRows($("#replays tbody"), replayRows);
   $("#replayed").hidden = replayRows.length === 0;
@@ -148,15 +168,19 @@ const name = $("#name");
 name.value = localStorage.getItem("doomq:name") ?? "";
 name.addEventListener("input", () => localStorage.setItem("doomq:name", name.value.trim()));
 
-// Each region's broker has games of its own: picking one opens its lobby,
-// and the next visit starts there
+for (const th of document.querySelectorAll("th.region")) th.hidden = !regional;
+
+// New games start in the region picked here, and so does the next visit,
+// where watching all games is
 const pick = $("#region");
-fillSelect(pick, regions.map((code) => [code, regionName(code)]), region);
+fillSelect(pick, regions.map((code) => [code, regionName(code)]), region());
 $("#regions").hidden = regions.length < 2;
+const watchAll = () => ($("#watch-all").href = link("./", { watch: "", region: pick.value }));
 pick.addEventListener("change", () => {
   localStorage.setItem("doomq:region", pick.value);
-  location.assign(link("./", { region: pick.value }));
+  watchAll();
 });
+watchAll();
 
 const form = $("#create");
 const fields = form.elements;
@@ -168,6 +192,7 @@ fillSelect(fields.botskill, BOT_SKILLS.map((label, i) => [i + 1, label]), 3);
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   open(link("./", {
+    region: pick.value,
     game: newGameId(),
     host: 1,
     title: fields.title.value.trim() || `${name.value.trim() || "Marine"}'s game`,
@@ -188,8 +213,9 @@ function open(href) {
   history.pushState(null, "", href);
   leaving = true;
   fire.stop();
-  clearInterval(pruning);
-  if (mqtt) {
+  for (const { pruning, mqtt } of lobbies) {
+    clearInterval(pruning);
+    if (!mqtt) continue;
     mqtt.onclose = () => {};
     mqtt.close();
   }
@@ -206,8 +232,6 @@ document.addEventListener("click", (event) => {
 });
 
 // Starts a game right away, with the settings in the form for new games
-$("#watch-all").href = link("./", { watch: "" });
-
 $("#quick").addEventListener("submit", (event) => {
   event.preventDefault();
   form.requestSubmit();
@@ -235,13 +259,28 @@ downloads.then(
   },
 );
 
-async function listen() {
-  mqtt = await MqttClient.connect(brokerUrl, { retry: RECONNECT_FOR });
+// The header tells of brokers that aren't connected, by region where there
+// is more than one
+function showStatus() {
+  if (lobbies.some(({ status }) => status === "Connecting…")) return setStatus("Connecting…");
+  const troubled = lobbies.filter(({ status }) => status !== "Connected");
+  if (!troubled.length) return setStatus("Connected", true);
+  setStatus(troubled.map(({ region, status }) => (regional ? `${regionName(region)}: ${status}` : status)).join(" · "));
+}
+
+async function listen(lobby) {
+  const { games, saves, replays } = lobby;
+  const status = (text) => {
+    lobby.status = text;
+    showStatus();
+  };
+  const mqtt = await MqttClient.connect(brokerUrl(lobby.region), { retry: RECONNECT_FOR });
   if (leaving) return mqtt.close();
+  lobby.mqtt = mqtt;
   // A broker that restarts sends what it retained again
-  mqtt.ondrop = () => setStatus("Reconnecting…");
-  mqtt.onreconnect = () => setStatus("Connected", true);
-  mqtt.onclose = () => setStatus("Disconnected from broker, reload to retry");
+  mqtt.ondrop = () => status("Reconnecting…");
+  mqtt.onreconnect = () => status("Connected");
+  mqtt.onclose = () => status("Disconnected from broker, reload to retry");
 
   // Every visitor helps keep the broker tidy
   const expire = (id, save) => {
@@ -278,11 +317,11 @@ async function listen() {
   };
   await Promise.all([topics.lobby, topics.saves, topics.replays].map((filter) => mqtt.subscribe(filter)));
   if (leaving) return;
-  setStatus("Connected", true);
+  status("Connected");
 
   // Clear listings whose host vanished without its last will firing,
   // e.g. when the broker restarted
-  pruning = setInterval(() => {
+  lobby.pruning = setInterval(() => {
     for (const [id, { seen }] of games) {
       if (performance.now() - seen < STALE_AFTER) continue;
       games.delete(id);
@@ -294,5 +333,11 @@ async function listen() {
   }, 5_000);
 }
 
-listen().catch((error) => leaving || setStatus(error.message));
+for (const lobby of lobbies) {
+  listen(lobby).catch((error) => {
+    if (leaving) return;
+    lobby.status = error.message;
+    showStatus();
+  });
+}
 render();
