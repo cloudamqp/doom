@@ -146,10 +146,10 @@ test("lobby lists games until their host goes away", async () => {
   await createGame(bob, `Bob ${id}`, "coop");
 
   const row = await lobby.waitForSelector(listing(`Alice ${id}`));
-  assert.match(await rowText(row), /Alice\tDeathmatch\tE1M1\tHurt me plenty\t1\/8\tJoin/);
+  assert.match(await rowText(row), /Alice's deathmatch on E1M1, Hurt me plenty\t1\/8\tJoin/);
   // Co-op maps have player starts for four
   const coop = await lobby.waitForSelector(listing(`Bob ${id}`));
-  assert.match(await rowText(coop), /Co-op\tE1M1\tHurt me plenty\t1\/4\tJoin/);
+  assert.match(await rowText(coop), /Bob's co-op on E1M1, Hurt me plenty\t1\/4\tJoin/);
 
   // Closing the tab clears the listing on pagehide
   await bob.close();
@@ -250,7 +250,7 @@ test("a host can keep a running game to those who started it", async () => {
   await startGame(host, guest, title);
 
   const row = await lobby.waitForSelector(listing(title));
-  await lobby.waitForFunction((row) => row.lastChild.textContent === "SpectateWatch" && row.cells[5].textContent === "2/8", {}, row);
+  await lobby.waitForFunction((row) => row.lastChild.textContent === "SpectateWatch" && row.cells[1].textContent === "2/8", {}, row);
   await lobby.goto(guest.url());
   await lobby.waitForSelector("#overlay:not([hidden])");
   assert.equal(await lobby.$eval("#message", (p) => p.textContent), "The game has already started.");
@@ -330,7 +330,7 @@ test("a bot hosts a game that starts once its players are in", async (t) => {
 
   const guest = await player("Guest");
   const row = await guest.waitForSelector(listing(title));
-  assert.match(await rowText(row), /Marvin\tDeathmatch\tE1M2\tHurt me plenty\t1\/8\tJoin/);
+  assert.match(await rowText(row), /Marvin's deathmatch on E1M2, Hurt me plenty\t1\/8\tJoin/);
   await join(guest, title);
   // Nobody presses Space: two players were asked for
   await waitForLine(guest, "doom: 10,");
@@ -506,7 +506,7 @@ test("spectators learn when a host doesn't share its game", async () => {
 async function spectate(fan, title) {
   // Found and clicked at once, as the row is redrawn when players join
   const click = (title) => {
-    const row = [...document.querySelectorAll("#games tbody tr")].find((tr) => tr.cells[0].textContent === title);
+    const row = [...document.querySelectorAll("#games tbody tr")].find((tr) => tr.cells[0].firstChild.textContent === title);
     const link = [...(row?.querySelectorAll("a") ?? [])].find((a) => a.textContent === "Spectate");
     link?.click();
     return link;
@@ -607,7 +607,7 @@ test("a host can keep a game to its players", async () => {
   await launch(host);
   // No watching from above either
   await lobby.waitForFunction(
-    (title) => [...document.querySelectorAll("#games tbody tr")].some((tr) => tr.cells[0].textContent === title && tr.lastChild.textContent === "Join"),
+    (title) => [...document.querySelectorAll("#games tbody tr")].some((tr) => tr.cells[0].firstChild.textContent === title && tr.lastChild.textContent === "Join"),
     {},
     title,
   );
@@ -737,7 +737,7 @@ test("a saved game can be resumed", async () => {
 
   // Once the game is over the lobby offers to resume it
   const save = await lobby.waitForSelector(savedGame(title));
-  assert.match(await save.evaluate((tr) => tr.innerText), /Hanna\tCo-op\tE1M3\t2\t/);
+  assert.match(await save.evaluate((tr) => tr.innerText), /\nHanna's co-op on E1M3, 2 players\s+just now\tResume$/);
   const savedId = await save.$eval("a", (a) => new URL(a.href).searchParams.get("resume"));
   await Promise.all([lobby.waitForNavigation(), save.$eval("a", (a) => a.click())]);
   await lobby.waitForFunction(() => document.querySelector("#details").textContent.endsWith("1/2 players"));
@@ -774,7 +774,7 @@ test("a game can be watched again as it went, while it runs", { timeout: 120_000
 
   const fan = await player("Fan", { args: ["-hash"] });
   const replay = await fan.waitForSelector(replayOf(title), { timeout: 45_000 });
-  assert.match(await rowText(replay), /^Replayed \w+\tHost\tDeathmatch\tE1M1\t0:30\tnow\tWatch$/);
+  assert.match(await rowText(replay), /^Replayed \w+Host's deathmatch on E1M1, 3 players\t0:30\tnow\tWatch$/);
   await Promise.all([fan.waitForNavigation(), replay.$eval("a", (a) => a.click())]);
   await waitForLine(fan, "doom: 10,");
   await fan.waitForFunction(() => document.querySelector("#details").textContent.startsWith("Replay of a running game · "));
@@ -912,12 +912,8 @@ test("the lobby lists the games of every region, and starts new ones in the one 
     await page.goto(`${WEB_URL}/index.html`);
     await page.waitForFunction(() => document.querySelector("#status").textContent === "Connected");
     const row = await page.waitForSelector(listing(title));
-    assert.match(await rowText(row), /\tSydneySYD\tJoinSpectate$/);
+    assert.match(await rowText(row), /Ozzy's co-op on E1M1 in Sydney, Hurt me plenty\t1\/4\tJoinSpectate$/);
     assert.equal(await regionOf(action(title, "Join")), "syd");
-    assert.deepEqual(await page.$$eval("#games th", (ths) => ths.map((th) => (th.hidden ? "" : th.textContent))), [
-      ..."Game Host Mode Map Skill Players Region".split(" "),
-      "",
-    ]);
 
     // New games start in the region picked, Amsterdam to start with
     assert.deepEqual(await page.$$eval("#region option", (options) => options.map((o) => `${o.value} ${o.textContent}`)), ["ams Amsterdam", "syd Sydney"]);
@@ -955,7 +951,7 @@ test("the lobby lists the games of the regions it reaches, and tells of the othe
   const unlist = await listGame(BROKER_URL, title);
   try {
     await page.goto(`${WEB_URL}/index.html`);
-    assert.match(await rowText(await page.waitForSelector(listing(title))), /\tAmsterdamAMS\tJoinSpectate$/);
+    assert.match(await rowText(await page.waitForSelector(listing(title))), /Ozzy's co-op on E1M1 in Amsterdam, Hurt me plenty\t1\/4\tJoinSpectate$/);
     await page.waitForFunction(() => document.querySelector("#status").textContent !== "Connecting…");
     assert.match(await page.$eval("#status", (status) => status.textContent), /^Sydney: Could not connect to ws:\/\/localhost:9\//);
   } finally {

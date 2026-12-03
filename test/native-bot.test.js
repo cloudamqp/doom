@@ -153,7 +153,7 @@ test("a browser joins a game that a bot hosts once it runs", async () => {
   await page.close();
 });
 
-const arena = `::-p-xpath(//table[@id="games"]/tbody/tr[td[1][text()="Bot arena"]][td[6][text()="2/8"]])`;
+const arena = `::-p-xpath(//table[@id="games"]/tbody/tr[td[1][text()="Bot arena"]][td[2][text()="2/8"]])`;
 
 test("the bot service keeps a game of bots waiting in the lobby", async () => {
   const service = doom("-lobby", "-arena", "2");

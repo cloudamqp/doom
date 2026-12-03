@@ -461,6 +461,24 @@ td:first-child {
   font-weight: 600;
 }
 
+/* A game in the lobby: its title, and what it is under it */
+td.game {
+  width: 100%;
+}
+
+/* The rest of the row stays on one line */
+:is(#games, #saves, #replays) td:not(.game) {
+  white-space: nowrap;
+}
+
+td.game .details {
+  display: block;
+  margin-top: 4px;
+  color: var(--smoke);
+  font-size: 15px;
+  font-weight: 400;
+}
+
 tbody tr:last-child td {
   border-bottom: 0;
 }
@@ -470,7 +488,7 @@ tbody tr:hover {
 }
 
 /* Players, in the status bar's numbers */
-#games td:nth-child(6) {
+#games td:nth-child(2) {
   color: var(--fire);
   font: 26px/1 var(--pixel);
 }
@@ -502,11 +520,6 @@ td .button + .button {
 
 .links .button + .button {
   margin: 0;
-}
-
-td.region abbr {
-  display: none;
-  text-decoration: none;
 }
 
 td .muted {
@@ -1256,28 +1269,13 @@ footer a:hover {
     content: "/ ";
   }
 
-  /* Host, mode and skill can wait for a bigger screen */
-  #games :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(5)),
-  #saves :is(th, td):is(:nth-child(2), :nth-child(3)),
-  #replays :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(6)) {
-    display: none;
-  }
-
-  /* And the map, where the region needs the room */
-  :is(#games, #saves, #replays):has(th.region:not([hidden])) :is(th, td):nth-child(4) {
-    display: none;
-  }
-
   :is(#games, #saves, #replays) :is(th, td) {
-    padding-inline: 10px;
+    padding-inline: 12px;
   }
 
-  td.region span {
+  /* When a replay was played can wait for a bigger screen */
+  #replays :is(th, td):nth-child(3) {
     display: none;
-  }
-
-  td.region abbr {
-    display: inline;
   }
 
   .hero {

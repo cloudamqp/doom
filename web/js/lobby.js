@@ -76,14 +76,15 @@ function row(cells, ...actions) {
 
 // What there is of a kind in every region, as [lobby, id, value]
 const all = (kind) => lobbies.flatMap((lobby) => [...lobby[kind]].map(([id, value]) => [lobby, id, value]));
-// Where there is more than one region, a row ends in its own: its name, or
-// its code on a small screen
-function inRegion(lobby, cells) {
-  if (!regional) return cells;
-  const name = regionName(lobby.region);
-  const td = element("td", undefined, { className: "region" });
-  td.append(element("span", name), element("abbr", lobby.region.toUpperCase(), { title: name }));
-  return [...cells, td];
+const players = (count) => `${count} ${count === 1 ? "player" : "players"}`;
+
+// A game's title, and under it whose it is, what and where, and one more
+// thing to know about it
+function gameCell(lobby, { title, host, mode, map }, more) {
+  const td = element("td", title.slice(0, 40), { className: "game" });
+  const where = regional ? ` in ${regionName(lobby.region)}` : "";
+  td.append(element("span", `${host.slice(0, 20)}'s ${MODES[mode].toLowerCase()} on ${map}${where}, ${more}`, { className: "details" }));
+  return td;
 }
 // To the region's broker
 const linkIn = (lobby, query) => link("./", { ...query, region: lobby.region });
@@ -125,8 +126,8 @@ function render() {
   const gameRows = all("games")
     .sort(([, , a], [, , b]) => a.game.title.localeCompare(b.game.title))
     .map(([lobby, id, { game }]) => {
-      const cells = [game.title, game.host, MODES[game.mode], game.map, SKILLS[game.skill - 1]].map((text) => text.slice(0, 40));
-      return row(inRegion(lobby, [...cells, `${game.players}/${game.maxPlayers}`]), ...gameActions(lobby, id, game));
+      const cells = [gameCell(lobby, game, SKILLS[game.skill - 1]), `${game.players}/${game.maxPlayers}`];
+      return row(cells, ...gameActions(lobby, id, game));
     });
   replaceRows($("#games tbody"), gameRows);
   $("#empty").hidden = gameRows.length > 0;
@@ -144,8 +145,7 @@ function render() {
         href: linkIn(lobby, { game: resumes.get(key), host: 1, resume: id }),
         className: "button in-page",
       });
-      const cells = [save.title, save.host, MODES[save.mode], save.map].map((text) => text.slice(0, 40));
-      return row(inRegion(lobby, [...cells, String(save.players), ago(save.savedAt)]), resume);
+      return row([gameCell(lobby, save, players(save.players)), ago(save.savedAt)], resume);
     });
   replaceRows($("#saves tbody"), saveRows);
   $("#saved").hidden = saveRows.length === 0;
@@ -156,9 +156,8 @@ function render() {
     .slice(0, MAX_REPLAYS_SHOWN)
     .map(([lobby, id, replay]) => {
       const watch = element("a", "Watch", { href: linkIn(lobby, { game: id, replay: 1 }), className: "button watch in-page" });
-      const cells = [replay.title, replay.host, MODES[replay.mode], replay.map].map((text) => text.slice(0, 40));
       const played = lobby.games.get(id)?.game.state === "playing" ? "now" : ago(replay.savedAt);
-      return row(inRegion(lobby, [...cells, length(replay.tics), played]), watch);
+      return row([gameCell(lobby, replay, players(replay.players)), length(replay.tics), played], watch);
     });
   replaceRows($("#replays tbody"), replayRows);
   $("#replayed").hidden = replayRows.length === 0;
@@ -167,8 +166,6 @@ function render() {
 const name = $("#name");
 name.value = localStorage.getItem("doomq:name") ?? "";
 name.addEventListener("input", () => localStorage.setItem("doomq:name", name.value.trim()));
-
-for (const th of document.querySelectorAll("th.region")) th.hidden = !regional;
 
 // New games start in the region picked here, and so does the next visit,
 // where watching all games is
