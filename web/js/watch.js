@@ -293,6 +293,7 @@ function refresh() {
 reloadOnDeploy();
 
 for (const a of document.querySelectorAll(".back")) a.href = link("./");
+document.querySelector('.bar a.nav[href="./?watch="]').ariaCurrent = "page";
 $("#all-games").href = link("./", { watch: "" });
 $("#all-games").hidden = !only;
 chooseInvites(document.querySelectorAll("#watch .qr-choice button"), () => matches.forEach((match) => match.invite()));

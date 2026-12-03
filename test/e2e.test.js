@@ -836,13 +836,19 @@ test("the pages about DooMQ count what's on the broker", async () => {
   contexts.push(context);
   const reader = await context.newPage();
   await reader.goto(`${WEB_URL}/index.html`);
-  await Promise.all([reader.waitForNavigation(), reader.click(".bar a.nav")]);
+  await Promise.all([reader.waitForNavigation(), reader.click(".bar a.nav[href$='how.html']")]);
   assert.equal(new URL(reader.url()).pathname, "/how.html");
   for (const page of ["how.html", "why-mqtt.html"]) {
     await reader.goto(`${WEB_URL}/${page}`);
     await reader.waitForSelector("#now:not([hidden])");
     assert.match(await reader.$eval("#now", (p) => p.textContent), /^Right now: \d+ games? in progress, \d+ players/);
   }
+
+  // And from any page to the games themselves
+  await Promise.all([reader.waitForNavigation(), reader.click('.bar a.nav[href="./?watch="]')]);
+  assert.equal(new URL(reader.url()).search, "?watch=");
+  await reader.waitForSelector(".bar a.nav[aria-current]");
+  assert.equal(await reader.$eval(".bar a.nav[aria-current]", (a) => a.textContent), "Watch games");
 });
 
 test("the message flow page shows a game's messages", async () => {
