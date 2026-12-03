@@ -179,6 +179,7 @@
             <p id="loading-text">Connecting…</p>
             <progress></progress>
           </div>
+          <figure class="invite" hidden></figure>
         </div>
         <!-- A replay's, see the replay role in js/play.js -->
         <div id="replay" hidden>
@@ -186,12 +187,19 @@
           <span class="at">0:00</span>
           <input class="seek" type="range" min="0" max="0" value="0" aria-label="Where in the game" />
           <span class="length">0:00</span>
-          <div class="speeds" role="group" aria-label="Speed">
+          <div class="speeds choices" role="group" aria-label="Speed">
             <button type="button" data-speed="1" aria-pressed="true">1×</button>
             <button type="button" data-speed="2" aria-pressed="false">2×</button>
             <button type="button" data-speed="4" aria-pressed="false">4×</button>
             <button type="button" data-speed="8" aria-pressed="false">8×</button>
           </div>
+        </div>
+        <!-- A spectator's, see js/invite.js -->
+        <div class="qr-choice choices" role="group" aria-label="QR code over the game" hidden>
+          <span aria-hidden="true">QR code</span>
+          <button type="button" data-qr="">Off</button>
+          <button type="button" data-qr="spectate">Spectate</button>
+          <button type="button" data-qr="play">Play</button>
         </div>
       </div>
       <!-- On phones and tablets, see js/touch.js. The left half is the stick. -->
@@ -225,6 +233,13 @@
           Doom's automap would.
         </p>
         <a id="all-games" href="./?watch=">All games</a>
+        <!-- See js/invite.js -->
+        <div class="qr-choice choices" role="group" aria-label="QR code over the games">
+          <span aria-hidden="true">QR code</span>
+          <button type="button" data-qr="">Off</button>
+          <button type="button" data-qr="spectate">Spectate</button>
+          <button type="button" data-qr="play">Play</button>
+        </div>
       </div>
       <div id="arena"></div>
       <p id="nothing">No games in progress right now. This page shows them as soon as they start.</p>
@@ -239,6 +254,7 @@
           <div class="field">
             <canvas></canvas>
             <p class="banner"></p>
+            <figure class="invite" hidden></figure>
           </div>
           <table class="scores">
             <thead>

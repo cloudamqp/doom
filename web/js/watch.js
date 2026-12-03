@@ -21,6 +21,7 @@ import {
   topics,
 } from "./doomq.js";
 import { downloads } from "./files.js";
+import { chooseInvites, invite } from "./invite.js";
 import { readMap } from "./wad.js";
 
 // Snapshots come about every 115 ms. Drawing this far behind leaves two to
@@ -92,6 +93,12 @@ class Match {
     if (game) this.listing = game;
     else this.ended ??= performance.now();
     this.describe();
+    this.invite();
+  }
+
+  // The QR code over the map, for a phone to open the game with
+  invite() {
+    invite($(".invite", this.card), this.id, this.ended ? null : this.listing);
   }
 
   update(watch) {
@@ -277,6 +284,7 @@ reloadOnDeploy();
 for (const a of document.querySelectorAll(".back")) a.href = link("./");
 $("#all-games").href = link("./", { watch: "" });
 $("#all-games").hidden = !only;
+chooseInvites(document.querySelectorAll("#watch .qr-choice button"), () => matches.forEach((match) => match.invite()));
 $("#nothing").hidden = true;
 
 // The games of one region, on its broker, see config.js, and the others'

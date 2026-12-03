@@ -658,6 +658,55 @@ test("a host can keep a game to its players", async () => {
   );
 });
 
+// The QR code over a game: what it says, and where it takes a phone,
+// see test/qr.test.js for the code itself
+async function invitation(page, figure, caption) {
+  await page.waitForFunction((figure, caption) => document.querySelector(`${figure}:not([hidden]) figcaption`)?.textContent === caption, {}, figure, caption);
+  const href = await page.$eval(figure, (figure) => figure.dataset.href);
+  return Object.fromEntries(new URL(href).searchParams);
+}
+
+test("a screen at a booth shows a QR code over a game, to spectate or to play", async () => {
+  const host = await player("Hanna");
+  const title = `Booth ${Date.now().toString(36)}`;
+  await createGame(host, title);
+  const game = new URL(host.url()).searchParams.get("game");
+  const fan = await player("Fan");
+  await fan.goto(`${WEB_URL}/index.html?watch=${game}&qr=play`);
+  assert.deepEqual(await invitation(fan, ".match .invite", "Scan to play"), { game });
+
+  await fan.click("#watch .qr-choice [data-qr=spectate]");
+  assert.deepEqual(await invitation(fan, ".match .invite", "Scan to spectate"), { game, spectate: "1" });
+  assert.equal(new URL(fan.url()).searchParams.get("qr"), "spectate");
+  await fan.click('#watch .qr-choice [data-qr=""]');
+  assert.ok(await fan.$eval(".match .invite", (figure) => figure.hidden));
+  assert.equal(new URL(fan.url()).searchParams.has("qr"), false);
+});
+
+test("a spectator's QR code takes a phone to play while the game has room, and full screen too", async () => {
+  const host = await player("Hanna");
+  const title = `Booth ${Date.now().toString(36)}`;
+  await host.click("#create [name=joinmidgame]");
+  await createGame(host, title);
+  const game = new URL(host.url()).searchParams.get("game");
+  const fan = await player("Fan");
+  await spectate(fan, title);
+  assert.ok(await fan.$eval(".screen .invite", (figure) => figure.hidden));
+  await fan.click("#game .qr-choice [data-qr=play]");
+  assert.deepEqual(await invitation(fan, ".screen .invite", "Scan to play"), { game });
+
+  // No joining once it runs, the phone spectates instead
+  await launch(host);
+  await fan.bringToFront();
+  assert.deepEqual(await invitation(fan, ".screen .invite", "Scan to spectate"), { game, spectate: "1" });
+
+  // Doom's F, for spectators too, takes the QR code along
+  await waitForLine(fan, "doom: 10,");
+  await fan.focus("#canvas");
+  await fan.keyboard.press("KeyF");
+  await fan.waitForFunction(() => document.fullscreenElement?.matches(".screen") && !document.querySelector(".screen .invite").hidden);
+});
+
 test("eight players fill a deathmatch", async () => {
   const names = ["Hanna", "Ozzy", "Bea", "Rex", "Kim", "Yuki", "Wes", "Olle"];
   const [host, ...guests] = await Promise.all(names.map((name) => player(name)));

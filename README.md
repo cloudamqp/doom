@@ -106,6 +106,13 @@ and the broker copies it to every spectator. The server doesn't wait for
 spectators, so a slow one only falls behind itself. A host can turn
 spectators off, from above and in Doom, when creating the game.
 
+For a screen at a booth, spectators can put a QR code over the game, for a
+phone to open it with: to spectate, or to play while the game has room, and
+to spectate once it hasn't. The QR code buttons choose it, or the address
+from the start, `?watch=<game>&qr=play` or `?game=<game>&spectate&qr=spectate`.
+F takes the QR code along to full screen. The page draws the code itself
+(`web/js/qr.js`, `web/js/invite.js`).
+
 ### Joining a running game
 
 Players can join a game that runs, unless its host unticked Join mid-game.

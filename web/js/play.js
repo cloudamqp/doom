@@ -33,6 +33,7 @@ import { downloads, watchProgress } from "./files.js";
 import { burn } from "./fire.js";
 import { GOODBYE, holdGoodbyes } from "./goodbyes.js";
 import { gunzip, gzip } from "./gzip.js";
+import { chooseInvites, invite } from "./invite.js";
 import { stopMusic } from "./music.js";
 import { onTouchScreen, touchControls } from "./touch.js";
 
@@ -70,6 +71,7 @@ const lastSeen = new Map(); // peer -> time of its last packet, the host counts 
 const waiting = new Map(); // topic -> callback for its retained message
 const follows = new Map(); // topic -> callback for each of its messages
 let error = "The game crashed.";
+let listed = null; // the game, as its host lists it
 
 let fire = burn($("#loading .fire"));
 
@@ -104,8 +106,10 @@ function loading(text, done, total) {
 const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
 
 function describe(game) {
+  listed = game;
   $("#title").textContent = game.title;
   $("#details").textContent = `${MODES[game.mode]} · ${game.map} · ${game.players}/${game.maxPlayers} players`;
+  if (spectating) invite($(".screen .invite"), gameId, game);
 }
 
 // The running game, from the host as we join it. Doom loads it from there,
@@ -517,6 +521,8 @@ function startDoom(mqtt, role, { js, wasm, wad }) {
 
 for (const a of document.querySelectorAll(".back")) a.href = link("./");
 $("#game").classList.toggle("spectating", spectating || replaying);
+$("#game .qr-choice").hidden = !spectating;
+if (spectating) chooseInvites(document.querySelectorAll("#game .qr-choice button"), () => invite($(".screen .invite"), gameId, listed));
 // Leaving the page leaves the game, so the page's other links open beside it
 for (const a of document.querySelectorAll(".bar a:not(.back), footer a")) a.target = "_blank";
 

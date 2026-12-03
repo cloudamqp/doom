@@ -393,20 +393,6 @@ void G_BuildTiccmd(ticcmd_t *cmd, int maketic)
         side += sidemove[speed];
     }
 
-#ifdef __EMSCRIPTEN__
-    // fullscreen
-    if (gamekeydown[key_fullscreen]) {
-        EmscriptenFullscreenChangeEvent fsce;
-        emscripten_get_fullscreen_status(&fsce);
-        if (!fsce.isFullscreen) {
-            printf("doom: 11, entering fullscreen");
-            emscripten_request_fullscreen("#canvas", 1);
-        }
-        // Once per key press, without sleeping in the frame
-        gamekeydown[key_fullscreen] = false;
-    }
-#endif
-
     // buttons
     cmd->chatchar = HU_dequeueChatChar();
 
@@ -755,6 +741,20 @@ boolean G_Responder(event_t *ev)
     if (gamestate == GS_FINALE) {
         if (F_Responder(ev)) return true; // finale ate the event
     }
+
+#ifdef __EMSCRIPTEN__
+    // Here and not with the ticcmds, which spectators don't build. The
+    // screen goes fullscreen with what the page shows over it.
+    if (ev->type == ev_keydown && ev->data1 == key_fullscreen) {
+        EmscriptenFullscreenChangeEvent fsce;
+        emscripten_get_fullscreen_status(&fsce);
+        if (!fsce.isFullscreen) {
+            printf("doom: 11, entering fullscreen\n");
+            emscripten_request_fullscreen(".screen", 1);
+        }
+        return true;
+    }
+#endif
 
     if (testcontrols && ev->type == ev_mouse) {
         // If we are invoked by setup to test the controls, save the
