@@ -30,6 +30,15 @@ install_tools() {
   $sudo apt-get install -qy --no-install-recommends ca-certificates "${missing[@]/#xz/xz-utils}"
 }
 
+# A file's SHA-256: macOS has shasum instead of sha256sum
+sha256() {
+  if command -v sha256sum >/dev/null; then
+    sha256sum "$1"
+  else
+    shasum -a 256 "$1"
+  fi | cut -d' ' -f1
+}
+
 if command -v emcc >/dev/null; then
   install_tools curl lame make unzip
 else
@@ -52,12 +61,15 @@ if [ ! -f web/freedoom1.wad ] || [ ! -f web/freedoom-COPYING.txt ]; then
   zip=$(mktemp)
   trap 'rm -f "$zip"' EXIT
   curl -fsSL -o "$zip" "https://github.com/freedoom/freedoom/releases/download/v$FREEDOOM_VERSION/freedoom-$FREEDOOM_VERSION.zip"
-  echo "$FREEDOOM_SHA256  $zip" | sha256sum -c --quiet
+  if [ "$(sha256 "$zip")" != "$FREEDOOM_SHA256" ]; then
+    echo "freedoom-$FREEDOOM_VERSION.zip doesn't have the SHA-256 it should" >&2
+    exit 1
+  fi
   unzip -qjo "$zip" "*/freedoom1.wad" -d web
   unzip -qp "$zip" "*/COPYING.txt" > web/freedoom-COPYING.txt
 fi
 
-make -C doom -j"$(nproc)"
+make -C doom -j"$(getconf _NPROCESSORS_ONLN)"
 cp doom/build/doom.js doom/build/doom.wasm web/
 
 # The lobby's music: Freedoom's E1M1, as the game plays it
@@ -70,7 +82,8 @@ fi
 (
   cd web
   for file in doom.js doom.wasm freedoom1.wad; do
-    printf '"%s": {"size": %s, "hash": "%s"}\n' "$file" "$(stat -c %s "$file")" "$(sha256sum "$file" | cut -c1-16)"
+    # wc pads the size with spaces on macOS
+    printf '"%s": {"size": %d, "hash": "%s"}\n' "$file" "$(wc -c < "$file")" "$(sha256 "$file" | cut -c1-16)"
   done | paste -sd, - | sed 's/.*/{&}/'
 ) > web/files.json
 
