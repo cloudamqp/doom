@@ -94,7 +94,7 @@ The game prints `doom: <code>, <text>` lines on stdout for the page to act on:
 | Code | Meaning |
 |------|---------|
 | 7    | could not join the server, with Doom's reason, or a replay is gone or damaged |
-| 9    | disconnected from the server |
+| 9    | the game is lost: its host left, or nothing came from it for 10 s |
 | 10   | game started, or a replay |
 | 11   | entering fullscreen |
 | 12   | a client timed out (server only) |

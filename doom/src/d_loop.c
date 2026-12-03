@@ -273,19 +273,6 @@ void NetUpdate(void)
     }
 }
 
-static void D_Disconnected(void)
-{
-    // In drone mode, the game cannot continue once disconnected.
-
-    if (drone) {
-        I_Error("Disconnected from server in drone mode.");
-    }
-
-    // disconnected from server
-
-    printf("doom: 9, disconnected from server\n");
-}
-
 //
 // Invoked by the network engine when a complete set of ticcmds is
 // available.
@@ -294,13 +281,6 @@ static void D_Disconnected(void)
 void D_ReceiveTic(int tic, ticcmd_t *ticcmds, boolean *players_mask)
 {
     int i;
-
-    // Disconnected from server?
-
-    if (ticcmds == NULL && players_mask == NULL) {
-        D_Disconnected();
-        return;
-    }
 
     // A player who joins a running game may get its first tics before
     // D_StartNetGame is done

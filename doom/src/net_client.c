@@ -170,9 +170,21 @@ unsigned int net_local_is_freedoom;
 
 #define NET_CL_ExpandTicNum(b) NET_ExpandTicNum(recvwindow_start, (b))
 
-// Called when we become disconnected from the server
+// Called when we become disconnected from the server. A game is its host's:
+// a player can't go on alone, as in Chocolate Doom, nor can a spectator.
 
-static void NET_CL_Disconnected(void) { D_ReceiveTic(0, NULL, NULL); }
+static void NET_CL_Disconnected(void)
+{
+    switch (client_connection.disconnect_reason) {
+    case NET_DISCONNECT_REMOTE:
+        I_Error("doom: 9, The host left the game.");
+    case NET_DISCONNECT_TIMEOUT:
+        I_Error("doom: 9, Lost the game: nothing came from its host for 10 seconds.");
+    default:
+        // Left it
+        break;
+    }
+}
 
 // Called when a packet is received from the server containing game
 // data. This updates the clock synchronization variable (offsetms)
@@ -898,11 +910,13 @@ void NET_CL_Run(void)
 
     NET_Conn_Run(&client_connection);
 
+    // The connection is over, and with it the server's address: nothing
+    // goes to it from here
     if (client_connection.state == NET_CONN_STATE_DISCONNECTED ||
         client_connection.state == NET_CONN_STATE_DISCONNECTED_SLEEP) {
-        NET_CL_Disconnected();
-
         NET_CL_Shutdown();
+        NET_CL_Disconnected();
+        return;
     }
 
     net_waiting_for_launch =

@@ -76,6 +76,23 @@ test("a game between bots carries on when the broker restarts", async () => {
   await waitForLine({ get output() { return host.output.slice(before); } }, "doom: 14,", 60_000);
 });
 
+// A guest that hears nothing from its host for 10 s ends its game, it
+// can't go on alone: once that freed the host's address and then sent to it
+test("a guest whose host went quiet ends its game, saying so", async () => {
+  const game = randomBytes(6).toString("hex");
+  const match = ["-bot", "5", "-deathmatch", "-nomonsters", "-warp", "3", "4"];
+  const host = play(game, ["-server", "-nodes", "2", ...match]);
+  await waitForLine(host, "NET_Init", 5_000);
+  const guest = play(game, ["-connect", "1", ...match]);
+  await waitForLine(guest, "doom: 10,", 30_000);
+
+  host.kill("SIGKILL");
+  const [status, signal] = await new Promise((resolve) => guest.on("exit", (...exit) => resolve(exit)));
+  assert.equal(signal, null, guest.output);
+  assert.notEqual(status, 0);
+  assert.match(guest.output, /doom: 9, Lost the game: nothing came from its host for 10 seconds\./);
+});
+
 // The game that a player who joins gets is the game itself, see
 // P_ArchiveSnapshot: the host saves its game at a tic and goes on from what
 // it loads, the guest doesn't, and they still have the same game. -hash
