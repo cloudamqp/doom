@@ -891,6 +891,9 @@ void NET_CL_Run(void)
     net_addr_t *addr;
     net_packet_t *packet;
 
+    // A connection that doesn't come about ends in NET_CL_Connect, with why
+    boolean connecting = client_connection.state == NET_CONN_STATE_CONNECTING;
+
     if (!net_client_connected) {
         return;
     }
@@ -915,7 +918,7 @@ void NET_CL_Run(void)
     if (client_connection.state == NET_CONN_STATE_DISCONNECTED ||
         client_connection.state == NET_CONN_STATE_DISCONNECTED_SLEEP) {
         NET_CL_Shutdown();
-        NET_CL_Disconnected();
+        if (!connecting) NET_CL_Disconnected();
         return;
     }
 

@@ -93,6 +93,21 @@ test("a guest whose host went quiet ends its game, saying so", async () => {
   assert.match(guest.output, /doom: 9, Lost the game: nothing came from its host for 10 seconds\./);
 });
 
+// Not that its host left, it never was in the game
+test("a player the host turns away learns why", async () => {
+  const game = randomBytes(6).toString("hex");
+  const match = ["-bot", "5", "-deathmatch", "-nomonsters", "-warp", "3", "4"];
+  const host = play(game, ["-server", "-nodes", "2", ...match]);
+  await waitForLine(host, "NET_Init", 5_000);
+  const guest = play(game, ["-connect", "1", ...match]);
+  await waitForLine(guest, "doom: 10,", 30_000);
+
+  // No dropping in, without -dropin
+  const late = play(game, ["-connect", "1", ...match]);
+  await new Promise((resolve) => late.on("exit", resolve));
+  assert.match(late.output, /doom: 7, could not join: Server is not currently accepting connections/);
+});
+
 // The game that a player who joins gets is the game itself, see
 // P_ArchiveSnapshot: the host saves its game at a tic and goes on from what
 // it loads, the guest doesn't, and they still have the same game. -hash
