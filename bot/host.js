@@ -24,7 +24,8 @@ const ANNOUNCE_INTERVAL = 5_000;
 //             join once it runs, with joinMidGame
 //   bot       given Doom's module, returns what plays, see doom.js
 //   say       is told what goes on, print gets Doom's output
-export async function host({ broker, game, name, settings, players, bot, say, print }) {
+//   started   is called as the game starts, if given
+export async function host({ broker, game, name, settings, players, bot, say, print, started = () => {} }) {
   const listing = topics.listing(game);
   // A host that crashes takes its listing with it
   const will = { topic: listing, payload: "", retain: true };
@@ -60,16 +61,17 @@ export async function host({ broker, game, name, settings, players, bot, say, pr
     const from = deliver(topic, payload);
     // Spectators are no players
     if (from === undefined || isSpectator(from)) return;
-    // The lobby shows who is here as they come
+    // The lobby shows who is here as they come, also into a running game
     const arrived = !seen.has(from);
     seen.set(from, performance.now());
-    if (arrived && state === "waiting") announce();
+    if (arrived) announce();
   };
   await mqtt.subscribe(topics.inbox(game, SERVER_ID));
 
   announce();
   const where = broker.name ? ` in ${broker.name}` : "";
-  say(`Hosting "${settings.title}" on ${settings.map}${where}, game ${game}. It starts with ${players} players.`);
+  const start = players === 1 ? "It starts at once" : `It starts with ${players} players`;
+  say(`Hosting "${settings.title}" on ${settings.map}${where}, game ${game}. ${start}.`);
 
   const replay = settings.spectators ? ["-recordreplay", "replay"] : [];
   await startDoom({
@@ -89,6 +91,7 @@ export async function host({ broker, game, name, settings, players, bot, say, pr
       if (!line.startsWith("doom: 10,")) return;
       state = "playing";
       announce();
+      started();
     },
   });
   return over.promise.finally(() => {

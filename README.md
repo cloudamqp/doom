@@ -233,6 +233,7 @@ browser around it.
     bin/bot.js <a game's address>                       # or this one, as copied from the browser
     bin/bot.js --host http://localhost:8080/            # starts a game of its own
     bin/bot.js --host --bots 3 http://localhost:8080/   # with 3 more bots in it
+    bin/bot.js --host --start-now --bots 3 --map random http://localhost:8080/
     bin/bot.js --solo E1M1                              # practice alone, as fast as the machine goes
 
 A bot is one more player on the broker: it finds a game in the lobby's
@@ -253,7 +254,9 @@ screen there is no waiting room to press Space in, so the game starts once
 process of its own that a crash doesn't take the game with. They have the
 names of classic bots, Quake III Arena's and Unreal Tournament's mixed, or
 one game's with `--names quake` or `--names unreal`. The game then starts as they are in, unless
-`--players` asks for more, and they leave with the host. `--mode`, `--map`, `--skill`, `--title`, `--no-monsters`,
+`--players` asks for more, and they leave with the host. `--start-now` starts it at once instead, and the
+bots join while it runs. Either way there is room for more to join while it runs, up to 8 (4 in co-op),
+unless `--no-join-mid-game`. `--mode`, `--map` (`random` for any), `--skill`, `--title`, `--no-monsters`,
 `--no-spectators` and `--no-join-mid-game` are the lobby's form. Spectators can watch a bot's game as
 any other. It is not saved, so it can't be resumed.
 

@@ -37,9 +37,13 @@ looked for on the broker below.
   --names <theme>  their names: quake for Quake III Arena's bots, unreal for
                    Unreal Tournament's. Both, mixed, by default
   --players <1-8>  with --host, how many it starts with, the bots included,
-                   4 at most in co-op. Default 2, or all of the bots
+                   4 at most in co-op. Default 2, or all of the bots.
+                   Unless --no-join-mid-game, more can join while it runs,
+                   up to 8, or 4 in co-op
+  --start-now      with --host, start at once: the bots, and anyone else,
+                   join while it runs
   --mode <mode>    with --host: coop (default), deathmatch or altdeath
-  --map <map>      with --host, E1M1 (default) to E4M9
+  --map <map>      with --host, E1M1 (default) to E4M9, or random
   --title <title>  with --host, default "<name>'s game"
   --no-monsters    with --host
   --no-spectators  with --host, keep the game to its players
@@ -60,6 +64,7 @@ const { values: options, positionals } = parseArgs({
     bots: { type: "string", default: "0" },
     names: { type: "string" },
     players: { type: "string" },
+    "start-now": { type: "boolean", default: false },
     mode: { type: "string", default: "coop" },
     map: { type: "string", default: "E1M1" },
     title: { type: "string" },
@@ -106,26 +111,30 @@ async function solo(map) {
 // What --host asks for, as the lobby's form would
 function hosting() {
   const bots = Number(options.bots);
-  const [players, skill] = [Number(options.players ?? (bots ? 1 + bots : 2)), Number(options.skill)];
+  const now = options["start-now"];
+  if (now && options.players !== undefined) throw new Error("--start-now starts with the bot alone, --players with more");
+  if (now && options["no-join-mid-game"]) throw new Error("--start-now needs players to join while it runs, not --no-join-mid-game");
+  const [players, skill] = [now ? 1 : Number(options.players ?? (bots ? 1 + bots : 2)), Number(options.skill)];
+  const map = options.map === "random" ? MAPS[Math.floor(Math.random() * MAPS.length)] : options.map;
   if (!(options.mode in MODES)) throw new Error(`No such mode: ${options.mode}. There is ${Object.keys(MODES).join(", ")}`);
   const most = maxPlayersFor(options.mode);
   if (!(players >= 1 && players <= most)) throw new Error(`A ${MODES[options.mode]} game has 1 to ${most} players, not ${options.players}`);
   if (!(Number.isInteger(bots) && bots >= 0 && 1 + bots <= most)) throw new Error(`A ${MODES[options.mode]} game has room for ${most - 1} more bots, not ${options.bots}`);
   if (1 + bots > players && options["no-join-mid-game"]) throw new Error(`${bots} more bots don't fit in a game of ${players} that no one can join once it runs`);
   if (options.names !== undefined && !(options.names in NAMES)) throw new Error(`No such names: ${options.names}. There is ${Object.keys(NAMES).join(", ")}`);
-  if (!MAPS.includes(options.map)) throw new Error(`No such map: ${options.map}`);
+  if (!MAPS.includes(map)) throw new Error(`No such map: ${options.map}`);
   if (!SKILLS[skill - 1]) throw new Error(`No such skill: ${options.skill}`);
   const title = (options.title ?? `${options.name}'s game`).slice(0, 40);
   const settings = {
     title,
     mode: options.mode,
     skill,
-    map: options.map,
+    map,
     monsters: !options["no-monsters"],
     spectators: !options["no-spectators"],
     joinMidGame: !options["no-join-mid-game"],
   };
-  return { bots, players, settings };
+  return { bots, now, players, settings };
 }
 
 // More bots for the host's game, each a process of its own that a crash
@@ -154,12 +163,15 @@ async function play(address) {
   };
   let status;
   if (options.host) {
-    const { bots, ...asked } = hosting();
+    const { bots, now, ...asked } = hosting();
     const broker = await nearest(where);
     const id = newGameId();
-    if (bots) joinWith(broker, id, bots);
+    const bring = bots ? () => joinWith(broker, id, bots) : () => {};
+    // Into a game that starts at once only as it runs: its server turns
+    // everyone away while it starts
+    if (!now) bring();
     // The region is worth a word where there was a choice
-    status = await host({ ...player, ...asked, game: id, broker: where.length > 1 ? broker : { url: broker.url } });
+    status = await host({ ...player, ...asked, game: id, broker: where.length > 1 ? broker : { url: broker.url }, started: now ? bring : undefined });
   } else {
     status = await join({ ...player, brokers: where, game });
   }

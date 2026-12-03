@@ -359,6 +359,28 @@ test("a bot hosts a game that starts once its players are in", async (t) => {
 });
 
 // Each a process of its own, see joinWith in bin/bot.js
+test("a bot hosts a game that starts at once on a random map, and its bots join it as it runs", async (t) => {
+  const title = `Now ${Date.now().toString(36)}`;
+  const marvin = bot("--host", "--start-now", "--bots", "1", "--names", "unreal", "--name", "Marvin", "--title", title, "--mode", "deathmatch", "--map", "random", "--no-monsters");
+  t.after(() => marvin.kill("SIGKILL"));
+  await waitForLine(marvin, `Hosting "${title}" on `);
+  const hosting = marvin.lines.find((line) => line.startsWith("Hosting"));
+  assert.match(hosting, /It starts at once\.$/);
+  const map = hosting.match(/ on (E[1-4]M[1-9])/)[1];
+
+  // Before its bot is in
+  await waitForLine(marvin, `Entering ${map}`, 30_000);
+  const entered = marvin.lines.findIndex((line) => line.startsWith(`Entering ${map}`));
+  const joined = marvin.lines.findIndex((line) => / Joining /.test(line));
+  assert.ok(joined === -1 || joined > entered, marvin.lines.join("\n"));
+  for (let tries = 0; !marvin.lines.some((line) => line.endsWith(`: Entering ${map}`)); tries++) {
+    assert.ok(tries < 300, `no bot joined:\n${marvin.lines.join("\n")}`);
+    await sleep(100);
+  }
+  const lobby = await player("Watcher");
+  assert.match(await rowText(await lobby.waitForSelector(listing(title))), /\t2\/8\tJoinSpectateWatch$/);
+});
+
 test("a bot hosts a game with more bots, and they leave with it", async (t) => {
   const title = `Botted ${Date.now().toString(36)}`;
   const marvin = bot("--host", "--bots", "2", "--names", "quake", "--name", "Marvin", "--title", title, "--mode", "deathmatch", "--map", "E3M4", "--no-monsters");
