@@ -1116,7 +1116,10 @@ pre.terminal i {
   border-top: 1px solid var(--rim);
 }
 
-/* Over the top right of a game, for a phone to scan from across the room */
+/* Over the top right of a game, for a phone to scan from across the room.
+   The game shows through what is light: phones read it as well as on
+   white down to about 85%, less reliably below 70%. The dark modules stay
+   black. */
 .invite {
   position: absolute;
   top: 12px;
@@ -1126,7 +1129,7 @@ pre.terminal i {
   container-type: inline-size;
   border-radius: 8px;
   overflow: hidden;
-  background: #fff;
+  background: rgb(255 255 255 / 0.85);
   color: #000;
   pointer-events: none;
 }

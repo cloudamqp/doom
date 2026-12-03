@@ -207,11 +207,11 @@ export function qrModules(text) {
   return symbols.reduce((best, next) => (penalty(next) < penalty(best) ? next : best));
 }
 
-// The QR code as an SVG image, dark on light with the quiet zone of four
-// modules around it
+// The QR code as an SVG image, the dark modules with room for the quiet
+// zone of four around them. What is light is what goes behind it.
 export function qrSvg(text) {
   const modules = qrModules(text);
   const size = modules.length + 8;
   const path = modules.flatMap((row, y) => row.flatMap((dark, x) => (dark ? [`M${x + 4} ${y + 4}h1v1h-1z`] : []))).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${path}" fill="#000"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges"><path d="${path}" fill="#000"/></svg>`;
 }
