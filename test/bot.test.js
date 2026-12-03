@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { locate } from "../bot/address.js";
+import { NAMES, pickNames } from "../bot/names.js";
 import { aimAt, fought, pickTarget, pickWeapon } from "../bot/combat.js";
 import { AMMO, MF_COUNTKILL, MF_SHOOTABLE, MF_SPECIAL, WEAPON, trigger, unlocked } from "../bot/doomdata.js";
 import { closestOn } from "../bot/geometry.js";
@@ -284,6 +285,15 @@ test("a page's address tells the broker and the game", async (t) => {
   await assert.rejects(locate("https://elsewhere.example/"), /No DooMQ at https:\/\/elsewhere.example\/: .* gave 404/);
   await assert.rejects(locate("E1M1"), /Neither a game id nor an address/);
   await assert.rejects(locate("https://doom.example/play/?game=nope"), /No such game: nope/);
+});
+
+test("bots that join a bot's game have classic names, all of them different", () => {
+  const unreal = pickNames(7, "unreal", "Xan");
+  assert.equal(new Set(unreal).size, 7);
+  assert.ok(unreal.every((name) => NAMES.unreal.includes(name) && name !== "Xan"));
+  // Both kinds, unless asked for one
+  const mixed = new Set(Array.from({ length: 20 }, () => pickNames(7)).flat());
+  assert.ok(NAMES.quake.some((name) => mixed.has(name)) && NAMES.unreal.some((name) => mixed.has(name)));
 });
 
 test("the bot plays E1M1 to its exit", { timeout: 120_000 }, async () => {

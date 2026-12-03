@@ -16,6 +16,7 @@ import { TICRATE } from "../bot/doomdata.js";
 import { startDoom } from "../bot/doom.js";
 import { host } from "../bot/host.js";
 import { join } from "../bot/join.js";
+import { NAMES, pickNames } from "../bot/names.js";
 import { MAPS, MODES, SKILLS, maxPlayersFor, newGameId } from "../web/js/protocol.js";
 
 const USAGE = `Usage: bin/bot.js [options] [address or game]
@@ -32,8 +33,9 @@ looked for on the broker below.
   --host           start a game instead and play it, in the nearest region
                    unless the address names one. It shows in the lobby and
                    starts once enough have joined.
-  --bots <n>       with --host, n more bots join the game, named after the
-                   first: "<name> 2" and on
+  --bots <n>       with --host, n more bots join the game
+  --names <theme>  their names: quake for Quake III Arena's bots, unreal for
+                   Unreal Tournament's. Both, mixed, by default
   --players <1-8>  with --host, how many it starts with, the bots included,
                    4 at most in co-op. Default 2, or all of the bots
   --mode <mode>    with --host: coop (default), deathmatch or altdeath
@@ -56,6 +58,7 @@ const { values: options, positionals } = parseArgs({
     name: { type: "string", default: "Bot" },
     host: { type: "boolean", default: false },
     bots: { type: "string", default: "0" },
+    names: { type: "string" },
     players: { type: "string" },
     mode: { type: "string", default: "coop" },
     map: { type: "string", default: "E1M1" },
@@ -109,6 +112,7 @@ function hosting() {
   if (!(players >= 1 && players <= most)) throw new Error(`A ${MODES[options.mode]} game has 1 to ${most} players, not ${options.players}`);
   if (!(Number.isInteger(bots) && bots >= 0 && 1 + bots <= most)) throw new Error(`A ${MODES[options.mode]} game has room for ${most - 1} more bots, not ${options.bots}`);
   if (1 + bots > players && options["no-join-mid-game"]) throw new Error(`${bots} more bots don't fit in a game of ${players} that no one can join once it runs`);
+  if (options.names !== undefined && !(options.names in NAMES)) throw new Error(`No such names: ${options.names}. There is ${Object.keys(NAMES).join(", ")}`);
   if (!MAPS.includes(options.map)) throw new Error(`No such map: ${options.map}`);
   if (!SKILLS[skill - 1]) throw new Error(`No such skill: ${options.skill}`);
   const title = (options.title ?? `${options.name}'s game`).slice(0, 40);
@@ -127,8 +131,7 @@ function hosting() {
 // More bots for the host's game, each a process of its own that a crash
 // doesn't take the game with. They leave as it ends, or with the host.
 function joinWith(broker, game, bots) {
-  const children = Array.from({ length: bots }, (_, i) => {
-    const name = `${options.name} ${i + 2}`;
+  const children = pickNames(bots, options.names, options.name).map((name) => {
     const args = [fileURLToPath(import.meta.url), game, "--broker", broker.url, "--name", name];
     const child = spawn(process.execPath, options.verbose ? [...args, "--verbose"] : args, { stdio: ["ignore", "pipe", "pipe"] });
     for (const output of [child.stdout, child.stderr]) createInterface(output).on("line", (line) => say(`${name}: ${line}`));

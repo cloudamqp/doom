@@ -233,9 +233,10 @@ With `--host` a bot starts a game instead: it runs Doom's server and lists the
 game in the lobby, for people and other bots to join, in the nearest region
 (the broker that answers first) unless the address names one. Without a
 screen there is no waiting room to press Space in, so the game starts once
-`--players` are in, the bot included. `--bots <n>` brings n more bots, named
-after the host ("Bot 2" and on), each a process of its own that a crash
-doesn't take the game with. The game then starts as they are in, unless
+`--players` are in, the bot included. `--bots <n>` brings n more bots, each a
+process of its own that a crash doesn't take the game with. They have the
+names of classic bots, Quake III Arena's and Unreal Tournament's mixed, or
+one game's with `--names quake` or `--names unreal`. The game then starts as they are in, unless
 `--players` asks for more, and they leave with the host. `--mode`, `--map`, `--skill`, `--title`, `--no-monsters`,
 `--no-spectators` and `--no-join-mid-game` are the lobby's form. Spectators can watch a bot's game as
 any other. It is not saved, so it can't be resumed.

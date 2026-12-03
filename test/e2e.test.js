@@ -11,6 +11,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { MqttClient } from "../web/js/mqtt.js";
 import { nearest } from "../bot/address.js";
 import { find } from "../bot/join.js";
+import { NAMES } from "../bot/names.js";
 import { cutConnections, otherRegion } from "./broker.js";
 
 const WEB_URL = process.env.WEB_URL ?? "http://localhost:8080";
@@ -360,17 +361,22 @@ test("a bot hosts a game that starts once its players are in", async (t) => {
 // Each a process of its own, see joinWith in bin/bot.js
 test("a bot hosts a game with more bots, and they leave with it", async (t) => {
   const title = `Botted ${Date.now().toString(36)}`;
-  const marvin = bot("--host", "--bots", "2", "--name", "Marvin", "--title", title, "--mode", "deathmatch", "--map", "E3M4", "--no-monsters");
+  const marvin = bot("--host", "--bots", "2", "--names", "quake", "--name", "Marvin", "--title", title, "--mode", "deathmatch", "--map", "E3M4", "--no-monsters");
   t.after(() => marvin.kill("SIGKILL"));
   // They are all it waits for
-  await Promise.all(["Entering E3M4", "Marvin 2: Entering E3M4", "Marvin 3: Entering E3M4"].map((line) => waitForLine(marvin, line, 30_000)));
+  await waitForLine(marvin, "Entering E3M4", 30_000);
+  const bots = [...new Set(marvin.lines.map((line) => line.match(/^(\w+): Joining/)?.[1]).filter(Boolean))];
+  assert.equal(bots.length, 2, marvin.lines.join("\n"));
+  assert.ok(bots.every((name) => NAMES.quake.includes(name)), `${bots} aren't Quake's`);
+  await Promise.all(bots.map((name) => waitForLine(marvin, `${name}: Entering E3M4`, 30_000)));
+  const game = marvin.lines.find((line) => line.startsWith("Hosting")).match(/game (\w+)/)[1];
   const lobby = await player("Watcher");
   assert.match(await rowText(await lobby.waitForSelector(listing(title))), /\t3\/8\tJoinSpectateWatch$/);
 
   marvin.kill();
   await new Promise((resolve) => marvin.on("exit", resolve));
   await lobby.waitForSelector(listing(title), { hidden: true });
-  const about = () => spawnSync("pgrep", ["-f", "--", "--name Marvin [23]$"]).status === 0;
+  const about = () => spawnSync("pgrep", ["-f", "--", `bot.js ${game} `]).status === 0;
   for (let tries = 0; about(); tries++) {
     assert.ok(tries < 50, "the bots are still about");
     await sleep(100);
