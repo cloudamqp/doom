@@ -78,12 +78,12 @@ function row(cells, ...actions) {
 const all = (kind) => lobbies.flatMap((lobby) => [...lobby[kind]].map(([id, value]) => [lobby, id, value]));
 const players = (count) => `${count} ${count === 1 ? "player" : "players"}`;
 
-// A game's title, and under it whose it is, what and where, and one more
-// thing to know about it
+// A game's title, with its region where there is more than one, and under
+// it whose it is, what, and one more thing to know about it
 function gameCell(lobby, { title, host, mode, map }, more) {
   const td = element("td", title.slice(0, 40), { className: "game" });
-  const where = regional ? ` in ${regionName(lobby.region)}` : "";
-  td.append(element("span", `${host.slice(0, 20)}'s ${MODES[mode].toLowerCase()} on ${map}${where}, ${more}`, { className: "details" }));
+  if (regional) td.append(element("span", regionName(lobby.region), { className: "region" }));
+  td.append(element("span", `${host.slice(0, 20)}'s ${MODES[mode].toLowerCase()} on ${map}, ${more}`, { className: "details" }));
   return td;
 }
 // To the region's broker

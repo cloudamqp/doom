@@ -471,6 +471,20 @@ td.game {
   white-space: nowrap;
 }
 
+/* The region is the broker, in the broker's color */
+td.game .region {
+  margin-left: 10px;
+  padding: 3px 8px 2px;
+  border: 1px solid rgb(68 252 112 / 35%);
+  border-radius: 6px;
+  background: rgb(68 252 112 / 8%);
+  color: var(--signal);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  vertical-align: 2px;
+}
+
 td.game .details {
   display: block;
   margin-top: 4px;
@@ -601,12 +615,13 @@ td .muted {
   color: var(--bone);
 }
 
-td .watch {
+/* The quieter of the actions */
+.button.watch {
   background: var(--rim);
   color: var(--bone);
 }
 
-td .watch:hover {
+.button.watch:hover {
   background: #3a3a3a;
 }
 
@@ -643,6 +658,23 @@ td .watch:hover {
 
 #all-games {
   color: var(--smoke);
+}
+
+/* Each region has games of its own, on its own broker */
+#watch-regions {
+  display: flex;
+  gap: 6px;
+  align-self: center;
+}
+
+#watch-regions[hidden] {
+  display: none;
+}
+
+#watch-regions .button {
+  padding: 6px 14px 5px;
+  border-radius: 10px;
+  font-size: 22px;
 }
 
 #arena {
@@ -1271,6 +1303,13 @@ footer a:hover {
 
   :is(#games, #saves, #replays) :is(th, td) {
     padding-inline: 12px;
+  }
+
+  /* Under the title, rather than the row getting wider */
+  td.game .region {
+    display: block;
+    width: fit-content;
+    margin: 6px 0 0;
   }
 
   /* When a replay was played can wait for a bigger screen */

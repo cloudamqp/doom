@@ -49,7 +49,8 @@ than one, the lobby connects to every region's broker and lists them all,
 with their regions, and new games start in the region picked: the first, or
 the one picked last. A game's address carries its region (`?region=ams`), so
 everyone who follows it gets to the same broker. Bots go by the address too,
-and so does watching all games, which shows a region's.
+and so does watching all games, which shows a region's and switches to the
+others'.
 
 ### When the broker restarts
 

@@ -912,7 +912,8 @@ test("the lobby lists the games of every region, and starts new ones in the one 
     await page.goto(`${WEB_URL}/index.html`);
     await page.waitForFunction(() => document.querySelector("#status").textContent === "Connected");
     const row = await page.waitForSelector(listing(title));
-    assert.match(await rowText(row), /Ozzy's co-op on E1M1 in Sydney, Hurt me plenty\t1\/4\tJoinSpectate$/);
+    assert.equal(await row.$eval(".region", (tag) => tag.textContent), "Sydney");
+    assert.match(await rowText(row), /Ozzy's co-op on E1M1, Hurt me plenty\t1\/4\tJoinSpectate$/);
     assert.equal(await regionOf(action(title, "Join")), "syd");
 
     // New games start in the region picked, Amsterdam to start with
@@ -940,6 +941,14 @@ test("the lobby lists the games of every region, and starts new ones in the one 
     await page.goto(`${WEB_URL}/index.html?watch=`);
     await page.waitForFunction(() => document.querySelector("#watch h1").textContent === "Spectating in Sydney");
     assert.equal(await page.$eval("#nothing", (p) => p.textContent), "No games in progress in Sydney right now. This page shows them as soon as they start.");
+
+    // And the others' a click away
+    const regions = () => page.$$eval("#watch-regions a", (links) => links.map((a) => `${a.textContent}${a.ariaCurrent ? " here" : ""}`));
+    assert.deepEqual(await regions(), ["Amsterdam", "Sydney here"]);
+    await Promise.all([page.waitForNavigation(), page.click("#watch-regions a:first-child")]);
+    assert.equal(new URL(page.url()).searchParams.get("region"), "ams");
+    await page.waitForFunction(() => document.querySelector("#watch h1").textContent === "Spectating in Amsterdam");
+    assert.deepEqual(await regions(), ["Amsterdam here", "Sydney"]);
   } finally {
     await unlist();
   }
@@ -951,7 +960,8 @@ test("the lobby lists the games of the regions it reaches, and tells of the othe
   const unlist = await listGame(BROKER_URL, title);
   try {
     await page.goto(`${WEB_URL}/index.html`);
-    assert.match(await rowText(await page.waitForSelector(listing(title))), /Ozzy's co-op on E1M1 in Amsterdam, Hurt me plenty\t1\/4\tJoinSpectate$/);
+    const row = await page.waitForSelector(listing(title));
+    assert.equal(await row.$eval(".region", (tag) => tag.textContent), "Amsterdam");
     await page.waitForFunction(() => document.querySelector("#status").textContent !== "Connecting…");
     assert.match(await page.$eval("#status", (status) => status.textContent), /^Sydney: Could not connect to ws:\/\/localhost:9\//);
   } finally {
