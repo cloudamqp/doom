@@ -1189,6 +1189,37 @@ pre.terminal i {
   font-variant-numeric: tabular-nums;
 }
 
+/* From above, a line in the corner under the map that leaves it be: the
+   round trips are with the scores */
+.field .hud {
+  top: auto;
+  bottom: 8px;
+  left: 10px;
+  display: flex;
+  gap: 0.3em;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--smoke);
+  font-size: 12px;
+  line-height: 1.2;
+  text-shadow: 0 0 3px #0d0d0d, 0 0 3px #0d0d0d;
+  opacity: 0.85;
+}
+
+.field .hud .rate span {
+  color: var(--signal);
+  font: inherit;
+}
+
+.field .hud .data span {
+  margin: 0;
+}
+
+.field .hud .data span::before {
+  content: "· ";
+}
+
 /* The players' round trips, see js/stats.js */
 body:not(.stats) .scores .ping {
   display: none;
