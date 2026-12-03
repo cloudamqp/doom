@@ -29,6 +29,23 @@ export const brokerUrl = (code = region()) => brokerFromAddress ?? config.broker
 // when the address picks it
 export const brokerRegions = brokerFromAddress ? [region()] : regions;
 
+// Buttons to a page in each region, the one shown pressed. None with one.
+export function regionButtons(nav, path, params = {}) {
+  if (brokerRegions.length < 2) return;
+  const buttons = regions.map((code) => {
+    const here = code === region();
+    const a = Object.assign(document.createElement("a"), {
+      href: link(path, { ...params, region: code }),
+      textContent: regionName(code),
+      className: here ? "button" : "button watch",
+    });
+    if (here) a.ariaCurrent = "true";
+    return a;
+  });
+  nav.replaceChildren(...buttons);
+  nav.hidden = false;
+}
+
 export function link(path, query = {}) {
   const url = new URL(path, location.href);
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);

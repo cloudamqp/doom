@@ -677,20 +677,28 @@ td .muted {
 }
 
 /* Each region has games of its own, on its own broker */
-#watch-regions {
+/* A page in each region, see regionButtons in js/doomq.js */
+.regions {
   display: flex;
   gap: 6px;
-  align-self: center;
 }
 
-#watch-regions[hidden] {
+.regions[hidden] {
   display: none;
 }
 
-#watch-regions .button {
+.regions .button {
   padding: 6px 14px 5px;
   border-radius: 10px;
   font-size: 22px;
+}
+
+#watch-regions {
+  align-self: center;
+}
+
+#flow-regions {
+  margin: -12px 0 20px;
 }
 
 #arena {

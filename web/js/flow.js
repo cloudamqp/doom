@@ -17,9 +17,10 @@ import {
   isSpectator,
   link,
   parseListing,
+  brokerRegions,
   region,
+  regionButtons,
   regionName,
-  regions,
   setStatus,
 } from "./doomq.js";
 
@@ -497,7 +498,9 @@ function tick() {
   renderGames();
 }
 
-if (regions.length > 1) $("#broker-name").textContent = `LavinMQ, ${regionName(region())}`;
+// One region's broker, and the others' a click away
+if (brokerRegions.length > 1) $("#broker-name").textContent = `LavinMQ, ${regionName(region())}`;
+regionButtons($("#flow-regions"), "flow.html");
 for (const a of document.querySelectorAll('a[href="./"], .bar a.nav')) a.href = link(a.getAttribute("href"));
 renderTiles();
 renderGames();

@@ -8,13 +8,13 @@ import {
   MODES,
   RECONNECT_FOR,
   brokerRegions,
-  regions,
   brokerUrl,
   isGameId,
   link,
   parseListing,
   parseWatch,
   region,
+  regionButtons,
   regionName,
   reloadOnDeploy,
   setStatus,
@@ -304,20 +304,7 @@ $("#nothing").hidden = true;
 const where = brokerRegions.length > 1 ? ` in ${regionName(region())}` : "";
 $(".watching h1").textContent = `Spectating${where}`;
 $("#nothing").textContent = `No games in progress${where} right now. This page shows them as soon as they start.`;
-if (where && !only) {
-  const links = regions.map((code) => {
-    const here = code === region();
-    const a = Object.assign(document.createElement("a"), {
-      href: link("./", { watch: "", region: code }),
-      textContent: regionName(code),
-      className: here ? "button" : "button watch",
-    });
-    if (here) a.ariaCurrent = "true";
-    return a;
-  });
-  $("#watch-regions").replaceChildren(...links);
-  $("#watch-regions").hidden = false;
-}
+if (!only) regionButtons($("#watch-regions"), "./", { watch: "" });
 
 downloads.then(({ wad: data }) => (wad = data), () => setStatus("Doom didn't download, reload the page to try again"));
 

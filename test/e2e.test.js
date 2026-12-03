@@ -1096,12 +1096,21 @@ test("the lobby lists the games of every region, and starts new ones in the one 
     assert.equal(await page.$eval("#nothing", (p) => p.textContent), "No games in progress in Sydney right now. This page shows them as soon as they start.");
 
     // And the others' a click away
-    const regions = () => page.$$eval("#watch-regions a", (links) => links.map((a) => `${a.textContent}${a.ariaCurrent ? " here" : ""}`));
-    assert.deepEqual(await regions(), ["Amsterdam", "Sydney here"]);
+    const regions = (nav) => page.$$eval(`${nav} a`, (links) => links.map((a) => `${a.textContent}${a.ariaCurrent ? " here" : ""}`));
+    assert.deepEqual(await regions("#watch-regions"), ["Amsterdam", "Sydney here"]);
     await Promise.all([page.waitForNavigation(), page.click("#watch-regions a:first-child")]);
     assert.equal(new URL(page.url()).searchParams.get("region"), "ams");
     await page.waitForFunction(() => document.querySelector("#watch h1").textContent === "Spectating in Amsterdam");
-    assert.deepEqual(await regions(), ["Amsterdam here", "Sydney"]);
+    assert.deepEqual(await regions("#watch-regions"), ["Amsterdam here", "Sydney"]);
+
+    // The message flow too
+    await page.goto(`${WEB_URL}/flow.html`);
+    await page.waitForFunction(() => document.querySelector("#broker-name").textContent === "LavinMQ, Sydney");
+    assert.deepEqual(await regions("#flow-regions"), ["Amsterdam", "Sydney here"]);
+    await Promise.all([page.waitForNavigation(), page.click("#flow-regions a:first-child")]);
+    assert.equal(new URL(page.url()).searchParams.get("region"), "ams");
+    await page.waitForFunction(() => document.querySelector("#broker-name").textContent === "LavinMQ, Amsterdam");
+    assert.deepEqual(await regions("#flow-regions"), ["Amsterdam here", "Sydney"]);
   } finally {
     await unlist();
   }
