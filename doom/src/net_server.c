@@ -94,6 +94,14 @@ typedef struct {
 
     unsigned int acknowledged;
 
+    // When each tic in the send queue went to the client first, and the
+    // round trip from there to the client's acknowledgement of it, in ms,
+    // averaged, -1 until there is one. The client acknowledges with its
+    // next moves, at most a tic later.
+
+    int sent_time[BACKUPTICS];
+    int round_trip;
+
     // Value of max_players specified by the client on connect.
 
     int max_players;
@@ -584,6 +592,7 @@ static void NET_SV_InitNewClient(net_client_t *client, net_addr_t *addr, net_pro
 
     client->sendseq = 0;
     client->acknowledged = 0;
+    client->round_trip = -1;
     client->drone = false;
     client->ready = false;
     client->player_number = -1;
@@ -1188,6 +1197,46 @@ static void NET_SV_Joined(net_client_t *client, unsigned int tic)
 
 // Process game data from a client
 
+// The client has all tics before ackseq: the latest of them makes a round
+// trip
+
+static void NET_SV_Acknowledged(net_client_t *client, unsigned int ackseq)
+{
+    int sample;
+
+    if (ackseq <= client->acknowledged) {
+        return;
+    }
+
+    NET_Log("server: acknowledged up to %d", ackseq);
+    client->acknowledged = ackseq;
+
+    if (ackseq > (unsigned int) client->sendseq || client->sendseq - ackseq >= BACKUPTICS) {
+        return;
+    }
+
+    sample = I_GetTimeMS() - client->sent_time[(ackseq - 1) % BACKUPTICS];
+    client->round_trip = client->round_trip < 0 ? sample : (31 * client->round_trip + sample) / 32;
+}
+
+int NET_SV_RoundTrip(int player)
+{
+    net_client_t *client;
+
+    if (!server_initialized || player < 0 || player >= NET_MAXPLAYERS) {
+        return -1;
+    }
+
+    client = sv_players[player];
+
+    // The server's own player is in the same process
+    if (client == NULL || !ClientConnected(client) || client->addr->module == &net_loop_server_module) {
+        return -1;
+    }
+
+    return client->round_trip;
+}
+
 static void NET_SV_ParseGameData(net_packet_t *packet, net_client_t *client)
 {
     net_client_recv_t *recvobj;
@@ -1273,12 +1322,7 @@ static void NET_SV_ParseGameData(net_packet_t *packet, net_client_t *client)
         NET_Log("server: stored tic %d for player %d", seq + i, player);
     }
 
-    // Higher acknowledgement point?
-
-    if (ackseq > client->acknowledged) {
-        NET_Log("server: acknowledged up to %d", ackseq);
-        client->acknowledged = ackseq;
-    }
+    NET_SV_Acknowledged(client, ackseq);
 
     // Has this been received out of sequence, ie. have we not received
     // all tics before the first tic in this packet?  If so, send a
@@ -1345,12 +1389,7 @@ static void NET_SV_ParseGameDataACK(net_packet_t *packet, net_client_t *client)
 
     ackseq = NET_SV_ExpandTicNum(ackseq);
 
-    // Higher acknowledgement point than we already have?
-
-    if (ackseq > client->acknowledged) {
-        NET_Log("server: acknowledged up to %d", ackseq);
-        client->acknowledged = ackseq;
-    }
+    NET_SV_Acknowledged(client, ackseq);
 }
 
 static net_packet_t *NET_SV_TicsPacket(net_client_t *client, unsigned int start, unsigned int end)
@@ -1669,6 +1708,7 @@ static void NET_SV_PumpSendQueue(net_client_t *client)
     // Add into the queue
 
     client->sendqueue[client->sendseq % BACKUPTICS] = cmd;
+    client->sent_time[client->sendseq % BACKUPTICS] = I_GetTimeMS();
 
     // Transmit the new tic to the client
 

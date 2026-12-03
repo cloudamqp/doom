@@ -58,6 +58,8 @@ static char listing_topic[TOPIC_SIZE];
 static const char *listing_state;
 static int listing_players;
 static int listed_ms;
+// And what goes through the broker, as JSON, see Broker_Stats
+static char listing_stats[768];
 
 static const char *Argument(const char *name, const char *fallback)
 {
@@ -123,7 +125,7 @@ static void Quoted(const char *name, const char *fallback, char *result, size_t 
 
 void Broker_List(const char *state, int players)
 {
-    char listing[512], title[64], name[32];
+    char listing[1280], title[64], name[32];
     const char *mode = M_CheckParm("-altdeath") > 0 ? "altdeath" : M_CheckParm("-deathmatch") > 0 ? "deathmatch" : "coop";
     int warp = M_CheckParmWithArgs("-warp", 2);
 
@@ -138,11 +140,11 @@ void Broker_List(const char *state, int players)
     // What web/js/protocol.js expects of a listing
     M_snprintf(listing, sizeof(listing),
                "{\"title\":\"%s\",\"host\":\"%s\",\"mode\":\"%s\",\"skill\":%d,\"map\":\"E%dM%d\","
-               "\"monsters\":%s,\"joinMidGame\":%s,\"players\":%d,\"maxPlayers\":%d,\"state\":\"%s\"}",
+               "\"monsters\":%s,\"joinMidGame\":%s,\"players\":%d,\"maxPlayers\":%d,\"state\":\"%s\"%s}",
                title, name, mode, atoi(Argument("-skill", "3")), warp > 0 ? atoi(myargv[warp + 1]) : 1,
                warp > 0 ? atoi(myargv[warp + 2]) : 1, M_CheckParm("-nomonsters") > 0 ? "false" : "true",
                M_CheckParm("-dropin") > 0 ? "true" : "false", players,
-               strcmp(mode, "coop") == 0 ? VANILLA_MAXPLAYERS : MAXPLAYERS, state);
+               strcmp(mode, "coop") == 0 ? VANILLA_MAXPLAYERS : MAXPLAYERS, state, listing_stats);
     MQTT_Publish(listing_topic, (const byte *) listing, strlen(listing), true);
 
     listing_state = state;
@@ -166,6 +168,57 @@ static void ListAgain(void)
     }
 
     Broker_List(listing_state, players);
+}
+
+// What web/js/protocol.js expects of a listing's stats
+void Broker_Stats(int messages, int bytes, const int *round_trips, int player_count, const char *names, int name_size)
+{
+    char name[64];
+    const char *separator = "";
+    size_t len;
+    int i;
+
+    if (listing_topic[0] == '\0')
+    {
+        return;
+    }
+
+    len = M_snprintf(listing_stats, sizeof(listing_stats), ",\"stats\":{\"messages\":%d,\"bytes\":%d,\"players\":[",
+                     messages, bytes);
+
+    for (i = 0; i < player_count; ++i)
+    {
+        if (round_trips[i] == -2)
+        {
+            continue; // not playing
+        }
+
+        Quote(names + i * name_size, name, sizeof(name));
+        if (name[0] == '\0')
+        {
+            M_snprintf(name, sizeof(name), "Player %d", i + 1);
+        }
+
+        if (round_trips[i] < 0)
+        {
+            len += M_snprintf(listing_stats + len, sizeof(listing_stats) - len, "%s{\"number\":%d,\"name\":\"%s\",\"ping\":null}",
+                              separator, i, name);
+        }
+        else
+        {
+            len += M_snprintf(listing_stats + len, sizeof(listing_stats) - len, "%s{\"number\":%d,\"name\":\"%s\",\"ping\":%d}",
+                              separator, i, name, round_trips[i]);
+        }
+        separator = ",";
+    }
+
+    M_snprintf(listing_stats + len, sizeof(listing_stats) - len, "]}");
+
+    // At once, the lobby shows them as they come
+    if (listing_state != NULL)
+    {
+        ListAgain();
+    }
 }
 
 // What web/js/protocol.js expects in parseWatch

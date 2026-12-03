@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import puppeteer from "puppeteer";
 import { MqttClient } from "../web/js/mqtt.js";
-import { newGameId, parseWatch, topics } from "../web/js/protocol.js";
+import { newGameId, parseListing, parseWatch, topics } from "../web/js/protocol.js";
 
 const WEB_URL = process.env.WEB_URL ?? "http://localhost:8080";
 const MQTT_URL = process.env.MQTT_URL ?? "mqtt://guest:guest@localhost:1883";
@@ -118,6 +118,27 @@ test("a game that a bot hosts can be watched from above", async () => {
   await until("what spectators see", () => watch !== undefined).finally(() => mqtt.close());
   assert.equal(watch?.map, "E3M4");
   assert.deepEqual(watch.players.map((player) => player.name), ["Host", "Guest"]);
+});
+
+test("a game that a bot hosts lists what goes through the broker for it", async () => {
+  const game = newGameId();
+  const mqtt = await MqttClient.connect(WS_URL);
+  let listing;
+  mqtt.onmessage = (topic, payload) => (listing = parseListing(payload) ?? listing);
+  await mqtt.subscribe(topics.listing(game));
+
+  const match = ["-game", game, "-bot", "3", "-deathmatch", "-nomonsters", "-warp", "3", "4"];
+  doom("-server", "-title", "Measured", "-pet", "Host", "-nodes", "2", ...match);
+  doom("-connect", "1", "-pet", "Guest", ...match);
+
+  await until("stats", () => listing?.stats?.players.length === 2, 30_000).finally(() => mqtt.close());
+  const { messages, bytes, players } = listing.stats;
+  // A move a tic from the guest, and the host's back
+  assert.ok(messages > 50 && messages < 120, `${messages} messages a second`);
+  assert.ok(bytes > 10 * messages, `${bytes} bytes a second`);
+  assert.deepEqual(players[0], { number: 0, name: "Host", ping: null });
+  assert.equal(players[1].name, "Guest");
+  assert.ok(players[1].ping >= 0 && players[1].ping < 200, `${players[1].ping} ms`);
 });
 
 test("a browser joins a game that a bot hosts once it runs", async () => {

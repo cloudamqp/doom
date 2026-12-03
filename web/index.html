@@ -72,6 +72,8 @@
             <span class="lights" aria-hidden="true"></span>
             <h2>Games</h2>
             <code>doomq/lobby/+</code>
+            <!-- See js/stats.js -->
+            <button type="button" class="stats-toggle" aria-pressed="false">Stats</button>
             <a id="watch-all" class="in-page" href="./?watch=">Watch all</a>
           </div>
           <table id="games">
@@ -180,6 +182,7 @@
             <progress></progress>
           </div>
           <figure class="invite" hidden></figure>
+          <div class="hud" hidden></div>
         </div>
         <!-- A replay's, see the replay role in js/play.js -->
         <div id="replay" hidden>
@@ -194,12 +197,15 @@
             <button type="button" data-speed="8" aria-pressed="false">8×</button>
           </div>
         </div>
-        <!-- A spectator's, see js/invite.js -->
-        <div class="qr-choice choices" role="group" aria-label="QR code over the game" hidden>
-          <span aria-hidden="true">QR code</span>
-          <button type="button" data-qr="">Off</button>
-          <button type="button" data-qr="spectate">Spectate</button>
-          <button type="button" data-qr="play">Play</button>
+        <!-- A spectator's, see js/stats.js and js/invite.js -->
+        <div class="tools" hidden>
+          <button type="button" class="stats-toggle" aria-pressed="false">Stats</button>
+          <div class="qr-choice choices" role="group" aria-label="QR code over the game">
+            <span aria-hidden="true">QR code</span>
+            <button type="button" data-qr="">Off</button>
+            <button type="button" data-qr="spectate">Spectate</button>
+            <button type="button" data-qr="play">Play</button>
+          </div>
         </div>
       </div>
       <!-- On phones and tablets, see js/touch.js. The left half is the stick. -->
@@ -233,12 +239,15 @@
           Doom's automap would.
         </p>
         <a id="all-games" href="./?watch=">All games</a>
-        <!-- See js/invite.js -->
-        <div class="qr-choice choices" role="group" aria-label="QR code over the games">
-          <span aria-hidden="true">QR code</span>
-          <button type="button" data-qr="">Off</button>
-          <button type="button" data-qr="spectate">Spectate</button>
-          <button type="button" data-qr="play">Play</button>
+        <!-- See js/stats.js and js/invite.js -->
+        <div class="tools">
+          <button type="button" class="stats-toggle" aria-pressed="false">Stats</button>
+          <div class="qr-choice choices" role="group" aria-label="QR code over the games">
+            <span aria-hidden="true">QR code</span>
+            <button type="button" data-qr="">Off</button>
+            <button type="button" data-qr="spectate">Spectate</button>
+            <button type="button" data-qr="play">Play</button>
+          </div>
         </div>
       </div>
       <div id="arena"></div>
@@ -255,10 +264,11 @@
             <canvas></canvas>
             <p class="banner"></p>
             <figure class="invite" hidden></figure>
+            <div class="hud" hidden></div>
           </div>
           <table class="scores">
             <thead>
-              <tr><th>Player</th><th>Frags</th><th>Health</th></tr>
+              <tr><th>Player</th><th>Frags</th><th>Health</th><th class="ping">Ping</th></tr>
             </thead>
             <tbody></tbody>
           </table>

@@ -38,5 +38,11 @@ void NET_SV_AddModule(net_module_t *module);
 
 void NET_SV_RegisterWithMaster(void);
 
+// A player's round trip in ms, from a tic the server sends to the
+// acknowledgement of it, averaged. -1 for none, or for the server's own
+// player.
+
+int NET_SV_RoundTrip(int player);
+
 #endif /* #ifndef NET_SERVER_H */
 

@@ -707,6 +707,41 @@ test("a spectator's QR code takes a phone to play while the game has room, and f
   await fan.waitForFunction(() => document.fullscreenElement?.matches(".screen") && !document.querySelector(".screen .invite").hidden);
 });
 
+test("stats show what goes through the broker for a game, once asked for", async () => {
+  const [host, guest, fan] = await Promise.all([player("Hanna"), player("Ozzy"), player("Fan")]);
+  const title = `Measured ${Date.now().toString(36)}`;
+  await startGame(host, guest, title);
+  const game = new URL(host.url()).searchParams.get("game");
+
+  // In the lobby, under the game
+  await fan.bringToFront();
+  const stats = listing(title).replace(/\)$/, '//span[@class="stats"])');
+  // As soon as the host has them, filled in as the row is
+  await fan.waitForSelector(stats, { timeout: 15_000 });
+  assert.ok(await fan.$eval(stats, (span) => !span.checkVisibility()), "shown before asked for");
+  await fan.click(".games .stats-toggle");
+  assert.match(await fan.$eval(stats, (span) => span.checkVisibility() && span.textContent), /^\d+\smessages\/s · [\d.]+\sKB\/s · \d+\sms$/);
+
+  // From above, over the map and with the scores, as the lobby left it
+  await fan.goto(`${WEB_URL}/index.html?watch=${game}`);
+  await fan.waitForFunction(() => document.querySelector(".match .hud:not([hidden])") && document.querySelectorAll(".match tbody tr").length === 2);
+  assert.match(await fan.$eval(".match .hud", (hud) => hud.textContent), /^\d+\smessages\/s[\d.]+\sKB\/s through LavinMQ$/);
+  const pings = await fan.$$eval(".match tbody tr", (rows) => rows.map((tr) => [tr.cells[0].textContent, tr.querySelector(".ping").textContent]));
+  assert.deepEqual(pings.find(([name]) => name === "Hanna"), ["Hanna", "host"]);
+  assert.match(pings.find(([name]) => name === "Ozzy")[1], /^\d+\sms$/);
+
+  // In Doom, with everyone's round trip, until turned off
+  const ann = await player("Ann");
+  await ann.goto(`${WEB_URL}/index.html?game=${game}&spectate&stats=on`);
+  await ann.waitForSelector(".screen .hud:not([hidden])");
+  const lines = await ann.$$eval(".screen .hud .player", (lines) => lines.map((p) => [...p.children].map((span) => span.textContent)));
+  assert.deepEqual(lines[0], ["Hanna", "host"]);
+  assert.equal(lines[1][0], "Ozzy");
+  await ann.click("#game .stats-toggle");
+  assert.ok(await ann.$eval(".screen .hud", (hud) => hud.hidden));
+  assert.equal(await ann.evaluate(() => localStorage.getItem("doomq:stats")), null);
+});
+
 test("eight players fill a deathmatch", async () => {
   const names = ["Hanna", "Ozzy", "Bea", "Rex", "Kim", "Yuki", "Wes", "Olle"];
   const [host, ...guests] = await Promise.all(names.map((name) => player(name)));

@@ -22,6 +22,7 @@ import {
 } from "./doomq.js";
 import { downloads } from "./files.js";
 import { chooseInvites, invite } from "./invite.js";
+import { ping, showHud, toggleStats } from "./stats.js";
 import { readMap } from "./wad.js";
 
 // Snapshots come about every 115 ms. Drawing this far behind leaves two to
@@ -94,6 +95,13 @@ class Match {
     else this.ended ??= performance.now();
     this.describe();
     this.invite();
+    this.showStats();
+  }
+
+  // What goes through the broker for the game, over the map, and the
+  // players' round trips with the scores
+  showStats() {
+    showHud($(".hud", this.card), this.ended ? null : this.listing?.stats);
   }
 
   // The QR code over the map, for a phone to open the game with
@@ -141,6 +149,7 @@ class Match {
   score(watch) {
     const key = watch.deathmatch ? "frags" : "kills";
     $("thead th:nth-child(2)", this.card).textContent = watch.deathmatch ? "Frags" : "Kills";
+    const pings = this.listing?.stats?.players ?? [];
     const players = watch.players.toSorted((a, b) => b[key] - a[key] || a.name.localeCompare(b.name));
     const leading = players.length > 1 && players[0][key] > players[1][key];
     const rows = players.map((player, i) => {
@@ -150,11 +159,13 @@ class Match {
       const swatch = document.createElement("i");
       swatch.style.background = PLAYER_COLORS[player.number];
       name.append(swatch, player.name);
-      const cells = [player[key], player.dead ? "Dead" : `${player.health}%`].map((text) => {
+      const measured = pings.find((other) => other.number === player.number);
+      const cells = [player[key], player.dead ? "Dead" : `${player.health}%`, measured ? ping(measured) : ""].map((text) => {
         const td = document.createElement("td");
         td.textContent = text;
         return td;
       });
+      cells[2].className = "ping";
       tr.append(name, ...cells);
       return tr;
     });
@@ -285,6 +296,7 @@ for (const a of document.querySelectorAll(".back")) a.href = link("./");
 $("#all-games").href = link("./", { watch: "" });
 $("#all-games").hidden = !only;
 chooseInvites(document.querySelectorAll("#watch .qr-choice button"), () => matches.forEach((match) => match.invite()));
+toggleStats($("#watch .stats-toggle"), () => matches.forEach((match) => match.showStats()));
 $("#nothing").hidden = true;
 
 // The games of one region, on its broker, see config.js, and the others'

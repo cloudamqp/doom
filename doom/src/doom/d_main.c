@@ -407,6 +407,7 @@ EMSCRIPTEN_KEEPALIVE void D_RunFrame()
     else
         TryRunTics(); // will run at least one tic
     D_Watch();
+    D_Stats();
 
     S_UpdateSounds(players[drone ? displayplayer : consoleplayer].mo); // move positional sounds
 

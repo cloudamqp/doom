@@ -4,7 +4,9 @@
 import { MqttClient } from "./mqtt.js";
 import { MAX_GAMES, brokerUrl, link, parseListing, setStatus, topics } from "./doomq.js";
 
-// Every player sends the host a packet a tic, and the host sends one back
+// Every player sends the host a packet a tic, and the host sends one back,
+// for a game whose host doesn't count them, see D_Stats in
+// doom/src/doom/d_watch.c
 const PACKETS_PER_GUEST = 2 * 35;
 
 const games = new Map(); // id -> listing
@@ -16,11 +18,12 @@ function plural(count, one, many = `${one}s`) {
 function render() {
   const playing = [...games.values()].filter((game) => game.state === "playing");
   const players = playing.reduce((sum, game) => sum + game.players, 0);
-  const packets = playing.reduce((sum, game) => sum + PACKETS_PER_GUEST * (game.players - 1), 0);
+  const packets = playing.reduce((sum, game) => sum + (game.stats?.messages ?? PACKETS_PER_GUEST * (game.players - 1)), 0);
+  const counted = playing.every((game) => game.stats);
   const now = document.querySelector("#now");
   now.hidden = false;
   now.textContent = playing.length
-    ? `Right now: ${plural(playing.length, "game")} in progress, ${plural(players, "player")}, about ${packets} Doom packets a second through the broker. Counted from the retained listings on doomq/lobby/+.`
+    ? `Right now: ${plural(playing.length, "game")} in progress, ${plural(players, "player")}, ${counted ? "" : "about "}${packets.toLocaleString("en")} Doom packets a second through the broker. Counted from the retained listings on doomq/lobby/+.`
     : "No games in progress right now. The lobby lists them from the retained messages on doomq/lobby/+.";
 }
 

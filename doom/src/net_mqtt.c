@@ -43,6 +43,9 @@ typedef struct
 
 static peer_t peers[MAX_PEERS];
 
+// Packets sent and received, and their bytes, see NET_MQTT_Counted
+static unsigned int packets_counted, bytes_counted;
+
 #ifdef __EMSCRIPTEN__
 
 #include <emscripten.h>
@@ -134,6 +137,8 @@ static boolean NET_MQTT_Init(void)
 static void NET_MQTT_SendPacket(net_addr_t *addr, net_packet_t *packet)
 {
     Broker_Send(PeerId(addr), packet->data, packet->len);
+    packets_counted++;
+    bytes_counted += packet->len;
 }
 
 static boolean NET_MQTT_RecvPacket(net_addr_t **addr, net_packet_t **packet)
@@ -154,6 +159,8 @@ static boolean NET_MQTT_RecvPacket(net_addr_t **addr, net_packet_t **packet)
         *packet = NET_NewPacket(len);
         memcpy((*packet)->data, buf, len);
         (*packet)->len = len;
+        packets_counted++;
+        bytes_counted += len;
 
         return true;
     }
@@ -182,6 +189,12 @@ static net_addr_t *NET_MQTT_ResolveAddress(const char *address)
     }
 
     return FindAddress(id);
+}
+
+void NET_MQTT_Counted(unsigned int *packets, unsigned int *bytes)
+{
+    *packets = packets_counted;
+    *bytes = bytes_counted;
 }
 
 net_module_t net_mqtt_module =

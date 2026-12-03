@@ -19,6 +19,26 @@ test("a listing is taken as it is, or not at all", () => {
   assert.equal(parseListing(new TextEncoder().encode("not JSON")), null);
 });
 
+test("a running game's listing has what goes through the broker for it", () => {
+  const players = [
+    { number: 0, name: "Hanna", ping: null },
+    { number: 1, name: "Ozzy", ping: 38 },
+  ];
+  const running = { ...listing, state: "playing", stats: { messages: 140, bytes: 5200, players } };
+  assert.deepEqual(parseListing(json(running)), running);
+  for (const stats of [
+    { messages: -1, bytes: 0, players },
+    { messages: 1.5, bytes: 0, players },
+    { messages: 0, bytes: 0 },
+    { messages: 0, bytes: 0, players: [{ number: 8, name: "Ozzy", ping: 1 }] },
+    { messages: 0, bytes: 0, players: [{ number: 1, name: "Ozzy\u0007", ping: 1 }] },
+    { messages: 0, bytes: 0, players: [{ number: 1, name: "Ozzy", ping: "fast" }] },
+    { messages: 0, bytes: 0, players: Array.from({ length: MAX_PLAYERS + 1 }, () => players[1]) },
+  ]) {
+    assert.equal(parseListing(json({ ...running, stats })), null, JSON.stringify(stats));
+  }
+});
+
 test("players join a running game only if its host lets them", () => {
   assert.ok(canJoin(listing));
   assert.ok(!canJoin({ ...listing, players: 4 }), "full");

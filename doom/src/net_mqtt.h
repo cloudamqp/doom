@@ -31,4 +31,8 @@ extern net_module_t net_mqtt_module;
 // puts it where Doom loads it, see LoadSnapshot in doom/d_net.c.
 void NET_MQTT_SendSnapshot(net_addr_t *addr, const byte *data, int len);
 
+// Packets sent and received so far, one MQTT message each, and their
+// bytes. They wrap around.
+void NET_MQTT_Counted(unsigned int *packets, unsigned int *bytes);
+
 #endif /* #ifndef NET_MQTT_H */

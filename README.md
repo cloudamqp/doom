@@ -113,6 +113,15 @@ from the start, `?watch=<game>&qr=play` or `?game=<game>&spectate&qr=spectate`.
 F takes the QR code along to full screen. The page draws the code itself
 (`web/js/qr.js`, `web/js/invite.js`).
 
+The Stats button shows what goes through the broker for a running game: in
+the lobby under the game, over the game for spectators, and each player's
+round trip with the scores. It stays on in that browser, and `?stats=on` or
+`?stats=off` sets it too. The host counts them in Doom, `D_Stats` in
+`doom/src/doom/d_watch.c`: the messages a second and their bytes that it
+sends and receives, which are all the players' moves, and each player's
+round trip, from a tic the server sends to the player's acknowledgement of
+it. They come with the game's listing every five seconds (`web/js/stats.js`).
+
 ### Joining a running game
 
 Players can join a game that runs, unless its host unticked Join mid-game.

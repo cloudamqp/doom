@@ -13,13 +13,18 @@
 
 #include "d_watch.h"
 #include "doomstat.h"
+#include "i_timer.h"
 #include "net_client.h"
+#include "net_mqtt.h"
+#include "net_server.h"
 #include "p_local.h"
 
 #define EVERY 4           // tics, about 9 times a second
 #define MONSTERS_EVERY 16 // tics, about twice a second
 #define MAX_MONSTERS 1024
 #define FIELDS 9          // per player, as read below
+#define STATS_EVERY 5000  // ms
+#define NOT_PLAYING -2    // for a round trip
 
 #ifdef __EMSCRIPTEN__
 EM_JS_DEPS(d_watch, "$UTF8ToString");
@@ -44,8 +49,20 @@ EM_JS(void, JS_Watch, (const int *numbers, int player_count, int fields, const c
     if (monsters) watch.monsters = Array.from(HEAP32.subarray(monsters >> 2, (monsters >> 2) + 2 * monster_count));
     Module.onWatch(watch);
 });
+EM_JS(void, JS_Stats, (int messages, int bytes, const int *round_trips, int player_count, const char *names, int name_size), {
+    if (!Module.onStats) return;
+    const players = [];
+    for (let i = 0; i < player_count; i++) {
+        const roundTrip = HEAP32[(round_trips >> 2) + i];
+        if (roundTrip === -2) continue; // NOT_PLAYING
+        const name = UTF8ToString(names + i * name_size) || `Player ${i + 1}`;
+        players.push({ number: i, name, ping: roundTrip < 0 ? null : roundTrip });
+    }
+    Module.onStats({ messages, bytes, players });
+});
 #else
 #define JS_Watch Broker_Watch
+#define JS_Stats Broker_Stats
 #endif
 
 // Frags as the status bar counts them: others fragged, less suicides
@@ -109,4 +126,33 @@ void D_Watch(void)
 
     int count = with_monsters ? Monsters(monsters) : 0;
     JS_Watch(numbers, MAXPLAYERS, FIELDS, net_client_wait_data.player_names[0], MAXPLAYERNAME, with_monsters ? monsters : NULL, count);
+}
+
+// What goes through the broker for the game, every few seconds: the
+// messages a second and their bytes that the host sends and receives,
+// which are all the players' moves, and each player's round trip. Only
+// hosts listen, see web/js/play.js and native/broker.c.
+void D_Stats(void)
+{
+    static int last = -1;
+    static unsigned int last_packets, last_bytes;
+    static int round_trips[MAXPLAYERS];
+    unsigned int packets, bytes;
+    int now = I_GetTimeMS();
+
+    if (!netgame || (last >= 0 && now - last < STATS_EVERY))
+        return;
+
+    NET_MQTT_Counted(&packets, &bytes);
+    if (last >= 0) {
+        int elapsed = now - last;
+        for (int i = 0; i < MAXPLAYERS; i++)
+            round_trips[i] = playeringame[i] ? NET_SV_RoundTrip(i) : NOT_PLAYING;
+        JS_Stats((int) ((long long) (packets - last_packets) * 1000 / elapsed),
+                 (int) ((long long) (bytes - last_bytes) * 1000 / elapsed), round_trips, MAXPLAYERS,
+                 net_client_wait_data.player_names[0], MAXPLAYERNAME);
+    }
+    last = now;
+    last_packets = packets;
+    last_bytes = bytes;
 }

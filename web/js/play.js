@@ -34,6 +34,7 @@ import { burn } from "./fire.js";
 import { GOODBYE, holdGoodbyes } from "./goodbyes.js";
 import { gunzip, gzip } from "./gzip.js";
 import { chooseInvites, invite } from "./invite.js";
+import { showHud, toggleStats } from "./stats.js";
 import { stopMusic } from "./music.js";
 import { onTouchScreen, touchControls } from "./touch.js";
 
@@ -109,7 +110,9 @@ function describe(game) {
   listed = game;
   $("#title").textContent = game.title;
   $("#details").textContent = `${MODES[game.mode]} · ${game.map} · ${game.players}/${game.maxPlayers} players`;
-  if (spectating) invite($(".screen .invite"), gameId, game);
+  if (!spectating) return;
+  invite($(".screen .invite"), gameId, game);
+  showHud($(".screen .hud"), game.stats, { players: true });
 }
 
 // The running game, from the host as we join it. Doom loads it from there,
@@ -196,20 +199,24 @@ async function host(mqtt) {
   const replaySettings = { ...settings, host: playerName };
 
   let state = "waiting";
+  let stats; // what goes through the broker, see D_Stats in doom/src/doom/d_watch.c
+  let announcing;
   const players = () => {
     for (const [peer, seen] of lastSeen) {
       if (performance.now() - seen > PRESENCE_WINDOW) lastSeen.delete(peer);
     }
     return 1 + lastSeen.size;
   };
+  // Now, and again every few seconds from then on
   const announce = () => {
-    const game = { ...settings, host: playerName, players: players(), maxPlayers, state, resumedFrom };
+    clearTimeout(announcing);
+    announcing = setTimeout(announce, ANNOUNCE_INTERVAL);
+    const game = { ...settings, host: playerName, players: players(), maxPlayers, state, resumedFrom, stats };
     describe(game);
     mqtt.publish(topics.listing(gameId), JSON.stringify(game), { retain: true });
   };
 
   announce();
-  setInterval(announce, ANNOUNCE_INTERVAL);
   addEventListener("pagehide", () => {
     mqtt.publish(topics.listing(gameId), "", { retain: true });
     mqtt.close();
@@ -219,6 +226,11 @@ async function host(mqtt) {
     args: ["-server", "-servername", settings.title, ...args],
     // What spectators see from above, see doom/src/doom/d_watch.c and watch.js
     onWatch: settings.spectators ? (watch) => mqtt.publish(topics.watch(gameId), JSON.stringify(watch)) : undefined,
+    // The lobby shows them as they come
+    onStats(latest) {
+      stats = latest;
+      announce();
+    },
     files,
     hint: resumeId
       ? `The game starts once ${maxPlayers} players have joined, or press Space to start now.`
@@ -450,6 +462,7 @@ function startDoom(mqtt, role, { js, wasm, wad }) {
     canvas: $("#canvas"),
     bot: touch,
     onWatch: role.onWatch,
+    onStats: role.onStats,
     // Whom a spectator watches, see G_Watching in doom/src/doom/g_game.c
     onWatching: spectating || replaying ? (name) => ($("#hint").textContent = `Watching ${name}.`) : undefined,
     // A segment of the replay that Doom records, see doom/src/doom/d_replay.c
@@ -521,8 +534,12 @@ function startDoom(mqtt, role, { js, wasm, wad }) {
 
 for (const a of document.querySelectorAll(".back")) a.href = link("./");
 $("#game").classList.toggle("spectating", spectating || replaying);
-$("#game .qr-choice").hidden = !spectating;
-if (spectating) chooseInvites(document.querySelectorAll("#game .qr-choice button"), () => invite($(".screen .invite"), gameId, listed));
+// What a spectator can put over the game, see invite.js and stats.js
+$("#game .tools").hidden = !spectating;
+if (spectating) {
+  chooseInvites(document.querySelectorAll("#game .qr-choice button"), () => invite($(".screen .invite"), gameId, listed));
+  toggleStats($("#game .stats-toggle"), () => showHud($(".screen .hud"), listed?.stats, { players: true }));
+}
 // Leaving the page leaves the game, so the page's other links open beside it
 for (const a of document.querySelectorAll(".bar a:not(.back), footer a")) a.target = "_blank";
 

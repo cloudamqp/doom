@@ -32,11 +32,16 @@ export async function host({ broker, game, name, settings, players, bot, say, pr
   const { deliver, dropped, net } = network(mqtt, game, SERVER_ID);
   const seen = new Map(); // guest -> when its last packet came
   let state = "waiting";
+  let stats; // what goes through the broker, see D_Stats in doom/src/doom/d_watch.c
+  let announcing;
 
+  // Now, and again every few seconds from then on
   const announce = () => {
+    clearTimeout(announcing);
+    announcing = setTimeout(announce, ANNOUNCE_INTERVAL);
     for (const [peer, time] of seen) if (performance.now() - time > PRESENCE_WINDOW) seen.delete(peer);
     const maxPlayers = settings.joinMidGame ? maxPlayersFor(settings.mode) : players;
-    const present = { ...settings, host: name, players: 1 + seen.size, maxPlayers, state };
+    const present = { ...settings, host: name, players: 1 + seen.size, maxPlayers, state, stats };
     mqtt.publish(listing, JSON.stringify(present), { retain: true });
   };
   const over = Promise.withResolvers();
@@ -63,7 +68,6 @@ export async function host({ broker, game, name, settings, players, bot, say, pr
   await mqtt.subscribe(topics.inbox(game, SERVER_ID));
 
   announce();
-  const announcing = setInterval(announce, ANNOUNCE_INTERVAL);
   const where = broker.name ? ` in ${broker.name}` : "";
   say(`Hosting "${settings.title}" on ${settings.map}${where}, game ${game}. It starts with ${players} players.`);
 
@@ -73,6 +77,11 @@ export async function host({ broker, game, name, settings, players, bot, say, pr
     bot,
     net,
     watch: settings.spectators ? (seen) => mqtt.publish(topics.watch(game), JSON.stringify(seen)) : undefined,
+    // The lobby shows them as they come
+    stats(latest) {
+      stats = latest;
+      announce();
+    },
     replay: (segment, data) => publishReplay(mqtt, game, segment, data, { ...settings, host: name }),
     exited: over.resolve,
     print(line) {
@@ -83,7 +92,7 @@ export async function host({ broker, game, name, settings, players, bot, say, pr
     },
   });
   return over.promise.finally(() => {
-    clearInterval(announcing);
+    clearTimeout(announcing);
     mqtt.publish(listing, "", { retain: true });
     mqtt.close();
   });

@@ -29,6 +29,7 @@ import {
 } from "./doomq.js";
 import { downloads, watchProgress } from "./files.js";
 import { burn } from "./fire.js";
+import { data, messages, pings, toggleStats } from "./stats.js";
 
 // Hosts refresh their listing every 5 s, so a quiet one is gone
 const STALE_AFTER = 15_000;
@@ -109,9 +110,14 @@ function gameActions(lobby, id, game) {
 }
 
 // Leaves the rows alone unless they changed, as listings come again every
-// 5 s, so that a click on one isn't lost
+// 5 s, so that a click on one isn't lost. What goes through the broker for
+// a game changes with each, it goes into the rows after, see render.
+const rendered = new WeakMap(); // tbody -> its rows' HTML
 function replaceRows(tbody, rows) {
-  if (tbody.innerHTML !== rows.map((tr) => tr.outerHTML).join("")) tbody.replaceChildren(...rows);
+  const html = rows.map((tr) => tr.outerHTML).join("");
+  if (rendered.get(tbody) === html) return;
+  tbody.replaceChildren(...rows);
+  rendered.set(tbody, html);
 }
 
 function ago(time) {
@@ -126,13 +132,22 @@ function length(tics) {
 }
 
 function render() {
+  const stats = new Map(); // region/game -> what goes through the broker for it
   const gameRows = all("games")
     .sort(([, , a], [, , b]) => a.game.title.localeCompare(b.game.title))
     .map(([lobby, id, { game }]) => {
       const cells = [gameCell(lobby, game, SKILLS[game.skill - 1]), `${game.players}/${game.maxPlayers}`];
+      if (game.state === "playing" && game.stats) {
+        const key = `${lobby.region}/${id}`;
+        stats.set(key, [messages(game.stats), data(game.stats), pings(game.stats)].filter(Boolean).join(" · "));
+        const span = element("span", undefined, { className: "stats" });
+        span.dataset.game = key;
+        cells[0].append(span);
+      }
       return row(cells, ...gameActions(lobby, id, game));
     });
   replaceRows($("#games tbody"), gameRows);
+  for (const span of document.querySelectorAll("#games td.game .stats")) span.textContent = stats.get(span.dataset.game);
   $("#empty").hidden = gameRows.length > 0;
 
   // A game that is still running, or already being resumed, can't be resumed
@@ -181,6 +196,9 @@ pick.addEventListener("change", () => {
   watchAll();
 });
 watchAll();
+
+// What goes through the broker for each running game, on request
+toggleStats($(".games .stats-toggle"), () => {});
 
 const form = $("#create");
 const fields = form.elements;

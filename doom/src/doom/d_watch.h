@@ -7,4 +7,7 @@
 
 void D_Watch(void);
 
+// What goes through the broker for the game
+void D_Stats(void);
+
 #endif

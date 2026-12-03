@@ -118,8 +118,20 @@ export function parseListing(payload) {
     validGame(game) &&
     Number.isInteger(game.maxPlayers) &&
     ["waiting", "playing"].includes(game.state) &&
-    (game.resumedFrom === undefined || isGameId(game.resumedFrom));
+    (game.resumedFrom === undefined || isGameId(game.resumedFrom)) &&
+    (game.stats === undefined || validStats(game.stats));
   return valid ? game : null;
+}
+
+// What goes through the broker for a running game, a listing has it from
+// its host: the messages a second and their bytes that the host sends and
+// receives, and each player's round trip in ms, none for the host's own.
+// See D_Stats in doom/src/doom/d_watch.c.
+const count = (value) => Number.isInteger(value) && value >= 0;
+
+function validStats(stats) {
+  const player = (p) => Number.isInteger(p?.number) && p.number >= 0 && p.number < MAX_PLAYERS && text(p.name) && (p.ping === null || count(p.ping));
+  return count(stats?.messages) && count(stats.bytes) && Array.isArray(stats.players) && stats.players.length <= MAX_PLAYERS && stats.players.every(player);
 }
 
 export function parseSave(payload) {
