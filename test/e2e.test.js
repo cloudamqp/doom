@@ -969,6 +969,56 @@ test("the lobby lists the games of the regions it reaches, and tells of the othe
   }
 });
 
+// A deploy writes its commit to commit.txt, see reloadOnDeploy in doomq.js
+test("the lobby and watching load a deploy's code, a game keeps its own", async () => {
+  const context = await browser.createBrowserContext();
+  contexts.push(context);
+  const page = await context.newPage();
+  let commit = "1111111";
+  await page.setRequestInterception(true);
+  page.on("request", (request) =>
+    request.url().endsWith("/commit.txt") ? request.respond({ contentType: "text/plain", body: commit }) : request.continue(),
+  );
+  // A check a minute, ten a second here
+  await page.evaluateOnNewDocument(() => {
+    const every = window.setInterval;
+    window.setInterval = (callback, ms, ...args) => every(callback, ms === 60_000 ? 100 : ms, ...args);
+  });
+  const mark = () => page.evaluate(() => (window.loaded = true));
+  const marked = () => page.evaluate(() => window.loaded === true);
+
+  await page.goto(`${WEB_URL}/index.html`);
+  await page.waitForFunction(() => document.querySelector("#status").textContent === "Connected");
+  await sleep(300);
+  await mark();
+
+  // Not with a field half filled in
+  await page.type("#create [name=title]", "Half");
+  commit = "2222222";
+  await sleep(500);
+  assert.ok(await marked());
+  await Promise.all([page.waitForNavigation(), page.evaluate(() => document.activeElement.blur())]);
+  assert.equal(await marked(), false);
+
+  // A game that opens from the lobby keeps the code it started with
+  await page.waitForFunction(() => document.querySelector("#status").textContent === "Connected");
+  await sleep(300);
+  await page.click("#quick button");
+  await page.waitForFunction(() => location.search.includes("game="));
+  await mark();
+  commit = "3333333";
+  await sleep(500);
+  assert.ok(await marked());
+
+  // Watching holds no game
+  await page.goto(`${WEB_URL}/index.html?watch=`);
+  await sleep(300);
+  await mark();
+  commit = "4444444";
+  await page.waitForNavigation();
+  assert.equal(await marked(), false);
+});
+
 // Anyone can publish listings, also for games that don't exist
 test("a flood of listings doesn't grow the pages without end", async () => {
   const fake = { title: "Flood", host: "Nobody", mode: "coop", skill: 3, map: "E1M1", monsters: true, players: 1, maxPlayers: 4, state: "playing" };

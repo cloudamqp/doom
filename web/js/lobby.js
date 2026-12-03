@@ -19,6 +19,7 @@ import {
   parseReplay,
   parseSave,
   region,
+  reloadOnDeploy,
   regionName,
   regions,
   setStatus,
@@ -52,6 +53,8 @@ const regional = lobbies.length > 1;
 const resumes = new Map(); // "<region>/<save id>" -> id of the game that resumes it
 const fire = burn($(".hero .fire"));
 let leaving = false; // a game opened in this page
+// A game has the code it started with, the lobby gets a deploy's
+const stopReloading = reloadOnDeploy();
 
 function keep(known, id, value) {
   if (known.has(id) || known.size < MAX_GAMES) known.set(id, value);
@@ -210,6 +213,7 @@ function open(href) {
   history.pushState(null, "", href);
   leaving = true;
   fire.stop();
+  stopReloading();
   for (const { pruning, mqtt } of lobbies) {
     clearInterval(pruning);
     if (!mqtt) continue;

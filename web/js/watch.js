@@ -16,6 +16,7 @@ import {
   parseWatch,
   region,
   regionName,
+  reloadOnDeploy,
   setStatus,
   topics,
 } from "./doomq.js";
@@ -269,6 +270,9 @@ function refresh() {
   }
   $("#nothing").hidden = matches.size > 0;
 }
+
+// Watching holds no game of its own, it reloads for a deploy's code
+reloadOnDeploy();
 
 for (const a of document.querySelectorAll(".back")) a.href = link("./");
 $("#all-games").href = link("./", { watch: "" });

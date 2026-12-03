@@ -413,6 +413,11 @@ for `amqps://` and `http://host:15672` for `amqp://`.
 Either way the config no longer lets `?broker=` in an address pick the
 broker: with it, a link to your site could take players to anyone's broker.
 
+A deploy that writes its commit hash to `commit.txt` next to `index.html`
+gets the code to the open lobbies: they check it every minute, and load
+again once it changes, unless someone is filling in a field. So do pages
+watching games. Games carry on with the code they started with.
+
 Every player gets the credentials, so the setup limits what they allow:
 
 - A `doomq` vhost of its own, with at most 500 connections.

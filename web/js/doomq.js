@@ -50,6 +50,37 @@ export function show(name) {
   return import({ lobby: "./lobby.js", game: "./play.js", watch: "./watch.js" }[name]);
 }
 
+// A deploy writes the commit it is of to commit.txt. Pages that hold no game
+// load again once it changes, so that the games they open run the new code.
+// Returns a function that stops it.
+const DEPLOY_CHECK_EVERY = 60_000;
+
+export function reloadOnDeploy() {
+  let timer;
+  let stopped = false;
+  const deployed = () =>
+    fetch("commit.txt", { cache: "no-store" })
+      .then(async (response) => {
+        const commit = (await response.text()).trim();
+        return response.ok && /^[0-9a-f]{7,40}$/.test(commit) ? commit : null;
+      })
+      .catch(() => null);
+  // Without a commit, as in development, there's nothing to wait for
+  deployed().then((loaded) => {
+    if (!loaded || stopped) return;
+    timer = setInterval(async () => {
+      const commit = await deployed();
+      // Not with a field half filled in: the next check
+      const busy = document.activeElement?.matches("input, select, textarea");
+      if (commit && commit !== loaded && !busy && !stopped) location.reload();
+    }, DEPLOY_CHECK_EVERY);
+  });
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+}
+
 // The broker connection, in the page header
 export function setStatus(text, ok = false) {
   const status = document.querySelector("#status");
