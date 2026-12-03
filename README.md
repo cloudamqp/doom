@@ -63,6 +63,9 @@ it hasn't heard from for 10.
 - A broker that shuts down publishes everyone's last will on its way out. The
   host's clears its listing, so the host announces the game again once it is
   back, and guests give a listing that went away 10 seconds to return.
+- A guest that hears nothing from the host for 10 seconds, for its own
+  connection or the host's, ends its game and says so: it can't go on
+  without the host. A player can join again where the game lets them.
 - A guest's will is Doom's disconnect packet to the host. The host holds such
   a packet for a moment before Doom gets it, and forgets it if its own
   connection drops: that was the broker leaving, not the guest
@@ -210,24 +213,30 @@ browser around it.
 
 ## Bots
 
-    bin/bot.js http://localhost:8080/           # joins the first game that players can join
-    bin/bot.js <a game's address>               # or this one, as copied from the browser
-    bin/bot.js --host http://localhost:8080/    # starts a game of its own
-    bin/bot.js --solo E1M1                      # practice alone, as fast as the machine goes
+    bin/bot.js http://localhost:8080/                   # joins the first game that players can join
+    bin/bot.js <a game's address>                       # or this one, as copied from the browser
+    bin/bot.js --host http://localhost:8080/            # starts a game of its own
+    bin/bot.js --host --bots 3 http://localhost:8080/   # with 3 more bots in it
+    bin/bot.js --solo E1M1                              # practice alone, as fast as the machine goes
 
 A bot is one more player on the broker: it finds a game in the lobby's
 retained listings, subscribes to its own packet topic and publishes its moves
 to the host's. It works in co-op games, where it heads for the exit, and in
 deathmatches, where it heads for the other marines. Given a page's address it
-reads the broker from the page's `js/config.js`, as browsers do. `--broker` or
-`$BROKER_URL` name a broker without a page, `--name` names the bot and
-`--verbose` shows what it is up to. Start one per bot, each plays one game and
-exits when it is over.
+reads the brokers from the page's `js/config.js`, as browsers do, and looks
+for the game in every region, unless the address names one (`?region=`).
+`--broker` or `$BROKER_URL` name a broker without a page, `--name` names the
+bot and `--verbose` shows what it is up to. Each bot plays one game and exits
+when it is over.
 
 With `--host` a bot starts a game instead: it runs Doom's server and lists the
-game in the lobby, for people and other bots to join. Without a screen there is
-no waiting room to press Space in, so the game starts once `--players` are in,
-the bot included. `--mode`, `--map`, `--skill`, `--title`, `--no-monsters`,
+game in the lobby, for people and other bots to join, in the nearest region
+(the broker that answers first) unless the address names one. Without a
+screen there is no waiting room to press Space in, so the game starts once
+`--players` are in, the bot included. `--bots <n>` brings n more bots, named
+after the host ("Bot 2" and on), each a process of its own that a crash
+doesn't take the game with. The game then starts as they are in, unless
+`--players` asks for more, and they leave with the host. `--mode`, `--map`, `--skill`, `--title`, `--no-monsters`,
 `--no-spectators` and `--no-join-mid-game` are the lobby's form. Spectators can watch a bot's game as
 any other. It is not saved, so it can't be resumed.
 

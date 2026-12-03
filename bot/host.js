@@ -5,7 +5,7 @@
 // starts by itself once enough players have joined.
 
 import { MqttClient } from "../web/js/mqtt.js";
-import { RECONNECT_FOR, SERVER_ID, doomArgs, isSpectator, maxPlayersFor, newGameId, publishReplay, topics } from "../web/js/protocol.js";
+import { RECONNECT_FOR, SERVER_ID, doomArgs, isSpectator, maxPlayersFor, publishReplay, topics } from "../web/js/protocol.js";
 import { startDoom } from "./doom.js";
 import { network } from "./net.js";
 
@@ -14,7 +14,9 @@ const PRESENCE_WINDOW = 5_000;
 const ANNOUNCE_INTERVAL = 5_000;
 
 // Resolves to Doom's exit status when the game is over.
-//   broker    ws://user:pass@host:15672/mqtt
+//   broker    where, { name, url } of a region, the url as
+//             ws://user:pass@host:15672/mqtt
+//   game      its id, see newGameId
 //   name      the host's name as a player
 //   settings  { title, mode, skill, map, monsters, spectators, joinMidGame }
 //             as in the lobby's form
@@ -22,12 +24,11 @@ const ANNOUNCE_INTERVAL = 5_000;
 //             join once it runs, with joinMidGame
 //   bot       given Doom's module, returns what plays, see doom.js
 //   say       is told what goes on, print gets Doom's output
-export async function host({ broker, name, settings, players, bot, say, print }) {
-  const game = newGameId();
+export async function host({ broker, game, name, settings, players, bot, say, print }) {
   const listing = topics.listing(game);
   // A host that crashes takes its listing with it
   const will = { topic: listing, payload: "", retain: true };
-  const mqtt = await MqttClient.connect(broker, { will, retry: RECONNECT_FOR });
+  const mqtt = await MqttClient.connect(broker.url, { will, retry: RECONNECT_FOR });
   const { deliver, dropped, net } = network(mqtt, game, SERVER_ID);
   const seen = new Map(); // guest -> when its last packet came
   let state = "waiting";
@@ -63,7 +64,8 @@ export async function host({ broker, name, settings, players, bot, say, print })
 
   announce();
   const announcing = setInterval(announce, ANNOUNCE_INTERVAL);
-  say(`Hosting "${settings.title}" on ${settings.map}, game ${game}. It starts with ${players} players.`);
+  const where = broker.name ? ` in ${broker.name}` : "";
+  say(`Hosting "${settings.title}" on ${settings.map}${where}, game ${game}. It starts with ${players} players.`);
 
   const replay = settings.spectators ? ["-recordreplay", "replay"] : [];
   await startDoom({

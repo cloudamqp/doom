@@ -4,11 +4,13 @@
 import { after, afterEach, before, test } from "node:test";
 import assert from "node:assert/strict";
 import puppeteer, { KnownDevices } from "puppeteer";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { MqttClient } from "../web/js/mqtt.js";
+import { nearest } from "../bot/address.js";
+import { find } from "../bot/join.js";
 import { cutConnections, otherRegion } from "./broker.js";
 
 const WEB_URL = process.env.WEB_URL ?? "http://localhost:8080";
@@ -353,6 +355,43 @@ test("a bot hosts a game that starts once its players are in", async (t) => {
   marvin.kill("SIGKILL");
   await lobby.waitForSelector(listing(title), { hidden: true });
   await guest.waitForSelector("#overlay:not([hidden])");
+});
+
+// Each a process of its own, see joinWith in bin/bot.js
+test("a bot hosts a game with more bots, and they leave with it", async (t) => {
+  const title = `Botted ${Date.now().toString(36)}`;
+  const marvin = bot("--host", "--bots", "2", "--name", "Marvin", "--title", title, "--mode", "deathmatch", "--map", "E3M4", "--no-monsters");
+  t.after(() => marvin.kill("SIGKILL"));
+  // They are all it waits for
+  await Promise.all(["Entering E3M4", "Marvin 2: Entering E3M4", "Marvin 3: Entering E3M4"].map((line) => waitForLine(marvin, line, 30_000)));
+  const lobby = await player("Watcher");
+  assert.match(await rowText(await lobby.waitForSelector(listing(title))), /\t3\/8\tJoinSpectateWatch$/);
+
+  marvin.kill();
+  await new Promise((resolve) => marvin.on("exit", resolve));
+  await lobby.waitForSelector(listing(title), { hidden: true });
+  const about = () => spawnSync("pgrep", ["-f", "--", "--name Marvin [23]$"]).status === 0;
+  for (let tries = 0; about(); tries++) {
+    assert.ok(tries < 50, "the bots are still about");
+    await sleep(100);
+  }
+});
+
+// A bot goes by the regions of the page it is given, see bot/address.js
+test("a bot hosts in the nearest region, and looks for a game in every one", async () => {
+  const here = { name: "Here", url: BROKER_URL };
+  assert.equal(await nearest([{ name: "Nowhere", url: "ws://localhost:9/mqtt" }, here]), here);
+
+  const there = { name: "There", url: await otherRegion() };
+  const title = `Far away ${Date.now().toString(36)}`;
+  const { id, unlist } = await listGame(there.url, title);
+  try {
+    const { broker, game } = await find([here, there], id);
+    assert.equal(broker, there);
+    assert.equal(game.title, title);
+  } finally {
+    await unlist();
+  }
 });
 
 test("a game carries on when the broker restarts", async (t) => {
@@ -887,17 +926,19 @@ async function withRegions(brokers) {
   return page;
 }
 
-// Publishes a listing, retained, until the test is over
+// Publishes a listing, retained. Resolves to its game's id and what
+// takes it away.
 async function listGame(url, title) {
   const id = Date.now().toString(16).padStart(12, "0").slice(-12);
   const game = { title, host: "Ozzy", mode: "coop", skill: 3, map: "E1M1", monsters: true, players: 1, maxPlayers: 4, state: "waiting" };
   const mqtt = await MqttClient.connect(url);
   mqtt.publish(`doomq/lobby/${id}`, JSON.stringify(game), { retain: true });
-  return async () => {
+  const unlist = async () => {
     mqtt.publish(`doomq/lobby/${id}`, "", { retain: true });
     await sleep(100);
     mqtt.close();
   };
+  return { id, unlist };
 }
 
 // Every region has a broker, and games, of its own
@@ -905,7 +946,7 @@ test("the lobby lists the games of every region, and starts new ones in the one 
   const sydney = await otherRegion();
   const page = await withRegions({ ams: BROKER_URL, syd: sydney });
   const title = `Down under ${Date.now().toString(36)}`;
-  const unlist = await listGame(sydney, title);
+  const { unlist } = await listGame(sydney, title);
   const regionOf = async (selector) => new URL(await page.$eval(selector, (a) => a.href)).searchParams.get("region");
 
   try {
@@ -957,7 +998,7 @@ test("the lobby lists the games of every region, and starts new ones in the one 
 test("the lobby lists the games of the regions it reaches, and tells of the others", async () => {
   const page = await withRegions({ ams: BROKER_URL, syd: "ws://localhost:9/mqtt" });
   const title = `Up over ${Date.now().toString(36)}`;
-  const unlist = await listGame(BROKER_URL, title);
+  const { unlist } = await listGame(BROKER_URL, title);
   try {
     await page.goto(`${WEB_URL}/index.html`);
     const row = await page.waitForSelector(listing(title));

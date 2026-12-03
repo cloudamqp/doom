@@ -6,29 +6,36 @@
 //
 // See README.md. The bot is under the GPL, version 2, see bot/LICENSE.
 
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { locate } from "../bot/address.js";
+import { locate, nearest } from "../bot/address.js";
 import { Brain } from "../bot/brain.js";
 import { TICRATE } from "../bot/doomdata.js";
 import { startDoom } from "../bot/doom.js";
 import { host } from "../bot/host.js";
 import { join } from "../bot/join.js";
-import { MAPS, MODES, SKILLS, maxPlayersFor } from "../web/js/protocol.js";
+import { MAPS, MODES, SKILLS, maxPlayersFor, newGameId } from "../web/js/protocol.js";
 
 const USAGE = `Usage: bin/bot.js [options] [address or game]
 
 Joins a DooMQ game and plays it. Give it the address of a DooMQ page, as
 copied from the browser: the lobby's for the first game that players can
-join, or a game's own. It finds the page's broker by itself. A game's id
-alone is looked for on the broker below.
+join, or a game's own. It finds the page's brokers by itself, and looks for
+the game in every region unless the address names one. A game's id alone is
+looked for on the broker below.
 
   --broker <url>   MQTT over WebSocket, instead of the page's. Default
                    $BROKER_URL or ws://guest:guest@localhost:15672/mqtt
   --name <name>    the bot's name in the game, default Bot
-  --host           start a game instead, on the page's broker, and play it.
-                   It shows in the lobby and starts once enough have joined.
-  --players <1-8>  with --host, how many it starts with, the bot included,
-                   4 at most in co-op. Default 2
+  --host           start a game instead and play it, in the nearest region
+                   unless the address names one. It shows in the lobby and
+                   starts once enough have joined.
+  --bots <n>       with --host, n more bots join the game, named after the
+                   first: "<name> 2" and on
+  --players <1-8>  with --host, how many it starts with, the bots included,
+                   4 at most in co-op. Default 2, or all of the bots
   --mode <mode>    with --host: coop (default), deathmatch or altdeath
   --map <map>      with --host, E1M1 (default) to E4M9
   --title <title>  with --host, default "<name>'s game"
@@ -48,7 +55,8 @@ const { values: options, positionals } = parseArgs({
     broker: { type: "string" },
     name: { type: "string", default: "Bot" },
     host: { type: "boolean", default: false },
-    players: { type: "string", default: "2" },
+    bots: { type: "string", default: "0" },
+    players: { type: "string" },
     mode: { type: "string", default: "coop" },
     map: { type: "string", default: "E1M1" },
     title: { type: "string" },
@@ -94,10 +102,13 @@ async function solo(map) {
 
 // What --host asks for, as the lobby's form would
 function hosting() {
-  const [players, skill] = [Number(options.players), Number(options.skill)];
+  const bots = Number(options.bots);
+  const [players, skill] = [Number(options.players ?? (bots ? 1 + bots : 2)), Number(options.skill)];
   if (!(options.mode in MODES)) throw new Error(`No such mode: ${options.mode}. There is ${Object.keys(MODES).join(", ")}`);
   const most = maxPlayersFor(options.mode);
   if (!(players >= 1 && players <= most)) throw new Error(`A ${MODES[options.mode]} game has 1 to ${most} players, not ${options.players}`);
+  if (!(Number.isInteger(bots) && bots >= 0 && 1 + bots <= most)) throw new Error(`A ${MODES[options.mode]} game has room for ${most - 1} more bots, not ${options.bots}`);
+  if (1 + bots > players && options["no-join-mid-game"]) throw new Error(`${bots} more bots don't fit in a game of ${players} that no one can join once it runs`);
   if (!MAPS.includes(options.map)) throw new Error(`No such map: ${options.map}`);
   if (!SKILLS[skill - 1]) throw new Error(`No such skill: ${options.skill}`);
   const title = (options.title ?? `${options.name}'s game`).slice(0, 40);
@@ -110,20 +121,45 @@ function hosting() {
     spectators: !options["no-spectators"],
     joinMidGame: !options["no-join-mid-game"],
   };
-  return { players, settings };
+  return { bots, players, settings };
 }
 
-// Hosts a game on a broker or joins one, and plays it until it is over
+// More bots for the host's game, each a process of its own that a crash
+// doesn't take the game with. They leave as it ends, or with the host.
+function joinWith(broker, game, bots) {
+  const children = Array.from({ length: bots }, (_, i) => {
+    const name = `${options.name} ${i + 2}`;
+    const args = [fileURLToPath(import.meta.url), game, "--broker", broker.url, "--name", name];
+    const child = spawn(process.execPath, options.verbose ? [...args, "--verbose"] : args, { stdio: ["ignore", "pipe", "pipe"] });
+    for (const output of [child.stdout, child.stderr]) createInterface(output).on("line", (line) => say(`${name}: ${line}`));
+    return child;
+  });
+  process.on("exit", () => children.forEach((child) => child.kill()));
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(1));
+}
+
+// Hosts a game or joins one, and plays it until it is over
 async function play(address) {
-  const { broker, game } = await locate(address);
+  const { brokers, game } = await locate(address);
+  const fallback = process.env.BROKER_URL ?? "ws://guest:guest@localhost:15672/mqtt";
+  const where = options.broker ? [{ url: options.broker }] : brokers.length ? brokers : [{ url: fallback }];
   const player = {
-    broker: options.broker ?? broker ?? process.env.BROKER_URL ?? "ws://guest:guest@localhost:15672/mqtt",
     name: options.name,
     bot: (doom) => new Brain(doom, { report: say, trace: chatter }),
     say,
     print: chatter,
   };
-  const status = await (options.host ? host({ ...player, ...hosting() }) : join({ ...player, game }));
+  let status;
+  if (options.host) {
+    const { bots, ...asked } = hosting();
+    const broker = await nearest(where);
+    const id = newGameId();
+    if (bots) joinWith(broker, id, bots);
+    // The region is worth a word where there was a choice
+    status = await host({ ...player, ...asked, game: id, broker: where.length > 1 ? broker : { url: broker.url } });
+  } else {
+    status = await join({ ...player, brokers: where, game });
+  }
   say("The game is over");
   process.exit(status);
 }

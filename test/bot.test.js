@@ -264,26 +264,23 @@ test("a page's address tells the broker and the game", async (t) => {
   };
   t.mock.method(globalThis, "fetch", async (url) => new Response(pages[url], { status: pages[url] ? 200 : 404 }));
 
-  assert.deepEqual(await locate("https://doom.example/play/"), { broker: "wss://user:secret@broker.example/mqtt", game: undefined });
-  assert.deepEqual(await locate("https://doom.example/play/index.html?game=0123456789ab"), {
-    broker: "wss://user:secret@broker.example/mqtt",
-    game: "0123456789ab",
-  });
-  // The broker of the region the address has the code of, as for the page, else the first
-  assert.deepEqual(await locate("https://doom.example/play/?game=0123456789ab&region=syd"), {
-    broker: "wss://user:secret@syd.example/mqtt",
-    game: "0123456789ab",
-  });
-  assert.deepEqual(await locate("https://doom.example/play/?region=Sydney"), { broker: "wss://user:secret@broker.example/mqtt", game: undefined });
-  assert.deepEqual(await locate("http://localhost:8080/"), { broker: "ws://guest:guest@localhost:15672/mqtt", game: undefined });
-  // Another broker only where the page's config lets the address name one
-  assert.deepEqual(await locate("http://localhost:8080/?broker=ws://other/mqtt"), { broker: "ws://other/mqtt", game: undefined });
-  assert.deepEqual(await locate("https://doom.example/play/?broker=ws://other/mqtt"), {
-    broker: "wss://user:secret@broker.example/mqtt",
+  const ams = { region: "ams", name: "Amsterdam", url: "wss://user:secret@broker.example/mqtt" };
+  const syd = { region: "syd", name: "Sydney", url: "wss://user:secret@syd.example/mqtt" };
+  // Every region's, to look in for a game
+  assert.deepEqual(await locate("https://doom.example/play/"), { brokers: [ams, syd], game: undefined });
+  assert.deepEqual(await locate("https://doom.example/play/index.html?game=0123456789ab"), { brokers: [ams, syd], game: "0123456789ab" });
+  // The region the address has the code of, as for the page
+  assert.deepEqual(await locate("https://doom.example/play/?game=0123456789ab&region=syd"), { brokers: [syd], game: "0123456789ab" });
+  assert.deepEqual(await locate("https://doom.example/play/?region=Sydney"), { brokers: [ams, syd], game: undefined });
+  assert.deepEqual(await locate("http://localhost:8080/"), {
+    brokers: [{ region: "local", name: "Local", url: "ws://guest:guest@localhost:15672/mqtt" }],
     game: undefined,
   });
-  assert.deepEqual(await locate("0123456789ab"), { game: "0123456789ab" });
-  assert.deepEqual(await locate(undefined), { game: undefined });
+  // Another broker only where the page's config lets the address name one
+  assert.deepEqual(await locate("http://localhost:8080/?broker=ws://other/mqtt"), { brokers: [{ url: "ws://other/mqtt" }], game: undefined });
+  assert.deepEqual(await locate("https://doom.example/play/?broker=ws://other/mqtt"), { brokers: [ams, syd], game: undefined });
+  assert.deepEqual(await locate("0123456789ab"), { brokers: [], game: "0123456789ab" });
+  assert.deepEqual(await locate(undefined), { brokers: [], game: undefined });
   await assert.rejects(locate("https://elsewhere.example/"), /No DooMQ at https:\/\/elsewhere.example\/: .* gave 404/);
   await assert.rejects(locate("E1M1"), /Neither a game id nor an address/);
   await assert.rejects(locate("https://doom.example/play/?game=nope"), /No such game: nope/);
