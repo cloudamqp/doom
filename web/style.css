@@ -61,15 +61,16 @@ code {
 /* Header */
 
 /* Who brokers it on the left, the pages in the middle, the connection on
-   the right. The sides share what's left, so the middle is the middle. */
+   the right. The sides share what's left, so the middle is the middle. On
+   the page's own background, over the lobby's contour lines too. */
 .bar {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 12px 28px;
   padding: 16px var(--gutter);
-  border-bottom: 1px solid var(--rim);
-  background: var(--ash);
 }
 
 .home,
@@ -322,8 +323,10 @@ progress::-moz-progress-bar {
   flex-direction: column;
   justify-content: space-between;
   gap: 48px;
-  min-height: min(86vh, 880px);
-  padding: clamp(24px, 6vh, 72px) var(--gutter) 0;
+  /* Up behind the top menu, as tall as it is, see js/lobby.js */
+  min-height: calc(min(86vh, 880px) + var(--bar-height, 0px));
+  margin-top: calc(-1 * var(--bar-height, 0px));
+  padding: calc(var(--bar-height, 0px) + clamp(24px, 6vh, 72px)) var(--gutter) 0;
 }
 
 /* LavinMQ's contour lines, glowing over the fire */
