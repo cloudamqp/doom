@@ -60,12 +60,71 @@ code {
 
 /* Header */
 
+/* Who brokers it on the left, the pages in the middle, the connection on
+   the right. The sides share what's left, so the middle is the middle. */
 .bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px 28px;
+  padding: 16px var(--gutter);
+  border-bottom: 1px solid var(--rim);
+  background: var(--ash);
+}
+
+.home,
+.menu,
+.live {
   display: flex;
   align-items: center;
   gap: 12px 28px;
+}
+
+.home {
   flex-wrap: wrap;
-  padding: 18px var(--gutter);
+}
+
+.live {
+  justify-content: flex-end;
+}
+
+/* Who brokers it and the connection on top, the pages under them */
+@media (max-width: 1000px) {
+  .bar {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "home live" "menu menu";
+  }
+
+  .home {
+    grid-area: home;
+  }
+
+  .menu {
+    grid-area: menu;
+    justify-content: center;
+  }
+
+  .live {
+    grid-area: live;
+  }
+}
+
+/* And on a phone, the connection under the pages */
+@media (max-width: 640px) {
+  .bar {
+    grid-template-columns: 1fr;
+    grid-template-areas: "home" "menu" "live";
+    padding-block: 12px;
+  }
+
+  .home,
+  .menu {
+    column-gap: 20px;
+  }
+
+  .live {
+    justify-content: space-between;
+  }
 }
 
 .brand {
@@ -87,9 +146,8 @@ code {
   color: var(--bone);
 }
 
-/* A quiet link on the right, like lavinmq.com's top menu */
+/* A quiet link, like lavinmq.com's top menu */
 .nav {
-  margin-left: auto;
   color: var(--smoke);
   font-size: 15px;
   text-decoration: none;
@@ -106,20 +164,20 @@ code {
   text-decoration-color: var(--fire);
 }
 
-.nav + .nav {
-  margin-left: 0;
-}
-
+/* As wide as "Reconnecting…", so that only the light changes as it
+   connects */
 #status {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: calc(8px + 8px + 13ch);
   font: 13px var(--mono);
   color: var(--smoke);
 }
 
 #status::before {
   content: "";
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -1527,18 +1585,6 @@ footer a:hover {
     margin-left: 0;
   }
 
-  /* The link starts the second row, the connection and music end it */
-  .bar {
-    column-gap: 16px;
-  }
-
-  .nav {
-    margin-left: 0;
-  }
-
-  #status {
-    margin-left: auto;
-  }
 }
 
 /* The message flow: what goes through the broker, live */
