@@ -360,3 +360,9 @@ for (const lobby of lobbies) {
   });
 }
 render();
+
+// The contour lines go on up behind the top menu, see #lobby .hero in
+// style.css
+new ResizeObserver(([bar]) => document.documentElement.style.setProperty("--bar-height", `${bar.borderBoxSize[0].blockSize}px`)).observe(
+  document.querySelector(".bar"),
+);
