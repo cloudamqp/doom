@@ -657,6 +657,38 @@ test("a spectator who falls behind doesn't hold up the game", async () => {
   assert.ok(packets > 120, `the guest received ${packets} packets in 4 s`);
 });
 
+test("a spectator whose tab stops for seconds stays in step", { skip: !process.env.DISPLAY && "needs a display" }, async (t) => {
+  // Bots that move: a tic that takes the place of another then differs
+  const title = `Stopped fan ${Date.now().toString(36)}`;
+  const marvin = bot("--host", "--bots", "3", "--players", "4", "--mode", "deathmatch", "--no-monsters", "--name", "Marvin", "--title", title);
+  t.after(() => marvin.kill());
+  await waitForLine(marvin, `Hosting "${title}"`);
+  const [, game] = marvin.lines.join("\n").match(/game ([0-9a-f]{12})/);
+  const headful = await puppeteer.launch({ headless: false, args: ["--no-sandbox", "--mute-audio"] });
+  try {
+    const fan = await player("Fan", { from: headful });
+    await fan.goto(`${WEB_URL}/index.html?game=${game}&spectate`);
+    await waitForLine(fan, "doom: 10,", 30_000);
+    // Doom checks that the game is the same everywhere from tic 128 on
+    await sleep(5_000);
+
+    // In a hidden tab only the frame clock runs Doom, see D_SetHidden in
+    // doom/src/doom/d_main.c. Stopped, as a browser may, more tics come
+    // than Doom keeps, see D_HasRoomForTic in doom/src/d_loop.c
+    await (await fan.browserContext().newPage()).bringToFront();
+    await fan.waitForFunction(() => Module.frameClock);
+    for (let stops = 0; stops < 3; stops++) {
+      await fan.evaluate(() => Module.frameClock.postMessage(0));
+      await sleep(6_000);
+      await fan.evaluate(() => Module.frameClock.postMessage(Math.floor(1000 / 35)));
+      await sleep(5_000);
+      assert.ok(await fan.$eval("#overlay", (div) => div.hidden), await fan.$eval("#message", (p) => p.textContent));
+    }
+  } finally {
+    await headful.close();
+  }
+});
+
 test("a host can keep a game to its players", async () => {
   const [host, lobby] = await Promise.all([player("Hermit"), player("Fan")]);
   const title = `Players only ${Date.now().toString(36)}`;

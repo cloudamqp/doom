@@ -43,6 +43,7 @@
 #include "w_wad.h"
 
 extern void D_ReceiveTic(int tic, ticcmd_t *ticcmds, boolean *playeringame);
+extern boolean D_HasRoomForTic(void);
 
 typedef enum {
     // waiting for the game to launch
@@ -241,13 +242,13 @@ static void NET_CL_ExpandFullTiccmd(net_full_ticcmd_t *cmd, unsigned int seq, ti
     }
 }
 
-// Advance the receive window
+// Advance the receive window, as far as the game has room for the tics
 
 static void NET_CL_AdvanceWindow(void)
 {
     ticcmd_t ticcmds[NET_MAXPLAYERS];
 
-    while (recvwindow[0].active) {
+    while (recvwindow[0].active && D_HasRoomForTic()) {
         // Expand tic diff data into d_net.c structures
 
         NET_CL_ExpandFullTiccmd(&recvwindow[0].cmd, recvwindow_start, ticcmds);
@@ -262,6 +263,21 @@ static void NET_CL_AdvanceWindow(void)
 
         NET_Log("client: advanced receive window to %d", recvwindow_start);
     }
+}
+
+// Advances the receive window, and says whether to take in another packet:
+// not while tics wait in the window for room in the game, as the packet's
+// could fall past the window. They wait in the inbox instead.
+
+static boolean NET_CL_ReadyForPacket(void)
+{
+    if (client_state != CLIENT_STATE_IN_GAME) {
+        return true;
+    }
+
+    NET_CL_AdvanceWindow();
+
+    return !recvwindow[0].active;
 }
 
 // Shut down the client code, etc.  Invoked after a disconnect.
@@ -898,7 +914,7 @@ void NET_CL_Run(void)
         return;
     }
 
-    while (NET_RecvPacket(client_context, &addr, &packet)) {
+    while (NET_CL_ReadyForPacket() && NET_RecvPacket(client_context, &addr, &packet)) {
         // only accept packets from the server
 
         if (addr == server_addr) {
