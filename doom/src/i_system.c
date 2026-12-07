@@ -56,6 +56,19 @@ EM_JS_DEPS(i_error, "$UTF8ToString");
 EM_JS(void, JS_Error, (const char *message), {
     Module.onError?.(UTF8ToString(message));
 });
+
+// Stops the browser from calling into the game loop as Doom ends: the main
+// loop, and the clock that runs the frames in hidden tabs, see D_SetHidden in
+// doom/d_main.c. Shutting down may sleep, and they'd run frames meanwhile.
+EM_JS(void, JS_StopFrameClock, (void), {
+    Module.frameClock?.terminate();
+});
+
+static void StopFrames(void)
+{
+    emscripten_cancel_main_loop();
+    JS_StopFrameClock();
+}
 #endif
 
 #define DEFAULT_RAM 16 /* MiB */
@@ -235,6 +248,10 @@ void I_Quit(void)
 {
     atexit_listentry_t *entry;
 
+#ifdef __EMSCRIPTEN__
+    StopFrames();
+#endif
+
     // Run through all exit functions
 
     entry = exit_funcs;
@@ -247,7 +264,6 @@ void I_Quit(void)
 #ifdef __EMSCRIPTEN__
     SDL_Quit();
 
-    emscripten_cancel_main_loop();
     emscripten_force_exit(0);
 #else
     exit(0);
@@ -268,8 +284,7 @@ void I_Error(const char *error, ...)
     boolean exit_gui_popup;
 
 #ifdef __EMSCRIPTEN__
-    // Stop the browser from calling into the dead game loop
-    emscripten_cancel_main_loop();
+    StopFrames();
 #endif
 
     if (already_quitting) {
