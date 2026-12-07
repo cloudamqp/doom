@@ -95,6 +95,7 @@ Resources:
             # For native bots
             sudo -u doomq make -s -C /home/doomq/doom/doom -j "$(nproc)" native
             cd /home/doomq/doom/tools/bot-games
+            sudo -u doomq mkdir games
             for game in ${GameList}; do
               sudo -u doomq cp -r examples/$game games/
               date +%s | sudo -u doomq tee games/$game/start >/dev/null
