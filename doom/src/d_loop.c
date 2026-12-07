@@ -91,8 +91,9 @@ static int skiptics = 0;
 
 // Reduce the bandwidth needed by sampling game input less and transmitting
 // less.  If ticdup is 2, sample half normal, 3 = one third normal, etc.
+// 1 until the game's settings say: tics may come in before them.
 
-int ticdup;
+int ticdup = 1;
 
 // Amount to offset the timer for game sync.
 
@@ -309,6 +310,17 @@ void D_ReceiveTic(int tic, ticcmd_t *ticcmds, boolean *players_mask)
     }
 
     ++recvtic;
+}
+
+// Whether the game has room for the next tic, or it would take the place of
+// one that is yet to run. Players never run out: the server waits for their
+// moves. A spectator gets tics as they come, and may run them slower, as a
+// hidden tab the browser holds back. Joining, everything that comes is kept
+// for the game that arrives later, see LoadJoinSnapshot.
+
+boolean D_HasRoomForTic(void)
+{
+    return join_state == JOIN_LOADING || recvtic - gametic / ticdup < BACKUPTICS;
 }
 
 //

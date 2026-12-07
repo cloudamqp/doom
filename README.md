@@ -103,8 +103,10 @@ one of Doom's drones (`-drone`), and Space, a click or F12 switches between
 players, in deathmatch too. They all get the game on one topic,
 `doomq/games/<game>/0/1`: the host's Doom server publishes each tic there once
 and the broker copies it to every spectator. The server doesn't wait for
-spectators, so a slow one only falls behind itself. A host can turn
-spectators off, from above and in Doom, when creating the game.
+spectators, so a slow one only falls behind itself. Doom keeps 128 tics
+that are yet to run, about 4 seconds: the rest wait in the spectator's
+inbox while it catches up. A host can turn spectators off, from above and
+in Doom, when creating the game.
 
 For a screen at a booth, spectators can put a QR code over the game, for a
 phone to open it with: to spectate, or to play while the game has room, and
