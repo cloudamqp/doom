@@ -31,6 +31,28 @@ ignores. The bots log there too.
 The host and the JS guests run `bin/bot.js`, which needs `npm install`. Native
 bots run `doom/build/native/doomq-bot`, built with `make -C doom native`.
 
+## On AWS
+
+`aws/stack.yaml` runs one game on a spot instance, an arm64 `t4g.small`:
+five JS bots use about a third of a vCPU and 1 GB. The instance clones this
+branch, keeps `ensure.sh` going each minute, takes no connections, and
+terminates itself an hour after the deadline. Run it in the region nearest
+the game's broker, Sydney for `?region=syd`:
+
+    aws cloudformation create-stack --region ap-southeast-2 --stack-name doomq-bots \
+      --template-body file://aws/stack.yaml --capabilities CAPABILITY_IAM --parameters \
+      'ParameterKey=Title,ParameterValue=Bot deathmatch (join in)' \
+      'ParameterKey=Bots,ParameterValue="Dingo,Wombat,Quokka,Croc,Emu"' \
+      ParameterKey=Map,ParameterValue=E1M7 ParameterKey=Hours,ParameterValue=48 \
+      ParameterKey=VpcId,ParameterValue=<vpc> ParameterKey=SubnetId,ParameterValue=<subnet>
+
+`aws/ssm.sh` runs a command there, the scores for one:
+
+    aws/ssm.sh doomq-bots 'cd /home/doomq/doom/tools/bot-games && ./tally.sh games/game'
+
+Delete the stack once the game is over, which takes the role and the
+security group with it.
+
 ## What happens when something drops
 
 - `run.sh` fetches `doom.js`, `doom.wasm` and the WAD from the site when they
