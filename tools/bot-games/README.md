@@ -7,7 +7,7 @@ bots log there too.
     run.sh <dir> <title> <host> <guest>...   one game until its deadline
     ensure.sh                                starts and restarts every game in games/, run it each minute
     tally.sh <dir>                           frags and deaths per bot, and per team
-    bridge.mjs <port> <wss://host/mqtt>      MQTT over TCP on localhost, carried over WebSocket
+    bridge.mjs <port> <wss://host/mqtt>      MQTT over TCP on localhost, carried over WebSocket, for native bots
 
 ## A game's folder
 
@@ -19,7 +19,7 @@ bots log there too.
 | `mode` | `coop`, `deathmatch` or `altdeath`, deathmatch unless given |
 | `monsters` | `yes` or `no`, no unless given |
 | `page` | The lobby's address, with `?region=<code>` for another region |
-| `broker` | For native bots: `mqtt[s]://user:pass@host[:port]`, the page's region's from the site unless given |
+| `broker` | For native bots: `mqtt[s]://user:pass@host[:port]`. Unless given, the page's region's broker, through a `bridge.mjs` of the game's own: the site's brokers take MQTT as WebSocket only |
 | `botskill` | For native bots: 1 to 5, 5 unless given |
 | `code` | The checkout the bots run: this one unless given |
 
@@ -77,10 +77,3 @@ security group with it.
   for 300 seconds. That means the lockstep is waiting on a packet that never
   comes.
 - Scores add up across restarts, because the logs are kept.
-
-## Native bots behind a proxy
-
-Native bots speak MQTT over TCP. If the broker can only be reached on 443, put
-its `wss://` address in `bridge.url`. `ensure.sh` then keeps `bridge.mjs`
-listening on 127.0.0.1:1884, and the game's `broker` should point there:
-`mqtt://user:pass@127.0.0.1:1884`.

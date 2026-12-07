@@ -8,7 +8,7 @@
 #   monsters   yes or no, no unless told
 #   page       the lobby's address, with ?region=<code> for another region
 #   broker     for native bots, mqtt[s]://user:pass@host[:port], unless
-#              told the page's region's, as the site has it
+#              told the page's region's through a bridge, see bridge()
 #   botskill   for native bots, 1 to 5, default 5
 #   code       the checkout the bots run, this one unless told
 # A new game starts when the host or a native bot drops: native Doom can't
@@ -27,7 +27,8 @@ MODE=$(cat "$DIR/mode" 2>/dev/null || echo deathmatch)
 MONSTERS=$(cat "$DIR/monsters" 2>/dev/null || echo no)
 PAGE=$(cat "$DIR/page" 2>/dev/null || echo "$SITE/")
 BOTSKILL=$(cat "$DIR/botskill" 2>/dev/null || echo 5)
-CODE=$(cat "$DIR/code" 2>/dev/null || (cd "$(dirname "$0")/../.." && pwd))
+TOOLS=$(cd "$(dirname "$0")" && pwd)
+CODE=$(cat "$DIR/code" 2>/dev/null || (cd "$TOOLS/../.." && pwd))
 NATIVE=$CODE/doom/build/native/doomq-bot
 # A guest whose log stays still this long is stuck or hung
 QUIET=${QUIET:-600}
@@ -35,6 +36,7 @@ cd "$CODE" || exit 1
 
 deadline=$(cat "$DIR/deadline")
 pids=()
+bridge_pid=""
 
 log() { echo "$(date -u +%H:%M:%S) $*" >> "$DIR/supervisor.log"; }
 
@@ -49,17 +51,30 @@ sync_build() {
     have=$(sha256sum "web/$f" | cut -c1-16)
     if [ "$want" != "$have" ]; then
       log "fetching new $f"
-      curl -fsS --compressed -o "web/$f.part" "$SITE/$f" && mv "web/$f.part" "web/$f" || return 1
+      curl -fsS --compressed -o "web/$f.$$" "$SITE/$f" && mv "web/$f.$$" "web/$f" || return 1
     fi
   done
 }
 
-# The broker of the page's region, as MQTT over TLS to the host of the
-# site's WebSocket address
-broker() {
-  local region
+# Native bots speak MQTT over TCP, which the site's brokers take only as
+# WebSocket: a bridge of the game's own carries it to the page's region's
+# broker, and BROKER is set to it
+bridge() {
+  local region base url rest port
   region=$(echo "$PAGE" | grep -o 'region=[a-z]*' | cut -d= -f2)
-  curl -fsS "$SITE/js/config.js" | grep -o "\"${region:-[a-z]*}\": \"wss://[^/\"]*" | head -1 | sed 's|.*wss://|mqtts://|'
+  base=${PAGE%%\?*}
+  url=$(curl -fsS "${base%/}/js/config.js" | grep -o "\"${region:-[a-z]*}\": \"wss\?://[^\"]*" | head -1 | cut -d'"' -f4)
+  [ -n "$url" ] || return 1
+  # The bots log in with the address's user, the bridge needs none
+  rest=${url#*://}
+  node "$TOOLS/bridge.mjs" 0 "${url%%://*}://${rest#*@}" > "$DIR/bridge.out" 2>&1 &
+  bridge_pid=$!
+  for _ in $(seq 50); do
+    port=$(sed -n 's/^bridge: 127.0.0.1:\([0-9]*\) .*/\1/p' "$DIR/bridge.out")
+    [ -n "$port" ] && break
+    sleep 0.1
+  done
+  BROKER="mqtt://${rest%%@*}@127.0.0.1:$port"
 }
 
 # Ends a bot, also one that is stuck
@@ -72,8 +87,9 @@ stop() {
 stop_all() {
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null; done
   pids=()
+bridge_pid=""
 }
-trap 'stop_all; exit 0' TERM INT
+trap 'stop_all; kill "$bridge_pid" 2>/dev/null; exit 0' TERM INT
 
 # The name bot i plays and logs under, and whether it is native
 name() { echo "${BOTS[$1]#native:}"; }
@@ -115,7 +131,11 @@ for i in "${!BOTS[@]}"; do touch "$DIR/$(name "$i").log"; done
 while [ "$(date +%s)" -lt "$deadline" ]; do
   stop_all
   sync_build || { log "could not reach $SITE"; sleep 30; continue; }
-  BROKER=$(cat "$DIR/broker" 2>/dev/null || broker)
+  if [ -f "$DIR/broker" ]; then
+    BROKER=$(cat "$DIR/broker")
+  elif [[ " ${BOTS[*]}" == *" native:"* ]] && ! kill -0 "$bridge_pid" 2>/dev/null; then
+    bridge || { log "found no broker for native bots"; sleep 30; continue; }
+  fi
 
   # Logs are kept across games, this game's lines come after these
   seen=$(wc -l < "$HOST_LOG")
@@ -163,3 +183,4 @@ done
 
 log "time is up"
 stop_all
+kill "$bridge_pid" 2>/dev/null

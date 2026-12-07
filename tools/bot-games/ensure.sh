@@ -8,14 +8,6 @@ DM=$(cd "$(dirname "$0")" && pwd)
 STALL=300
 now=$(date +%s)
 
-# Native bots reach a broker over WebSocket through this when bridge.url
-# holds its wss:// address, see bridge.mjs
-if [ -f "$DM/bridge.url" ] && ! pgrep -f "bridge.mjs 1884" >/dev/null; then
-  (setsid nohup node "$DM/bridge.mjs" 1884 "$(cat "$DM/bridge.url")" >> "$DM/bridge.log" 2>&1 < /dev/null &)
-  echo "bridge: started"
-  sleep 1
-fi
-
 shopt -s nullglob
 for dir in "$DM"/games/*/; do
   dir=${dir%/}
