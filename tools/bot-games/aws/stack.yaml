@@ -1,22 +1,14 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  One bot deathmatch on doom.lavinmq.com, run by tools/bot-games on a spot
-  instance that turns itself off at the deadline. Reach it with SSM, it
-  takes no connections.
+  Bot games on doom.lavinmq.com, run by tools/bot-games on a spot instance
+  that turns itself off at the deadline. Reach it with SSM, it takes no
+  connections.
 
 Parameters:
-  Title:
-    Type: String
-    Default: Bot deathmatch (join in)
-  Bots:
+  Games:
     Type: CommaDelimitedList
-    Description: The host first, then the guests
-  Map:
-    Type: String
-    Default: E1M7
-  Page:
-    Type: String
-    Default: https://doom.lavinmq.com/?region=syd
+    Description: Folders of tools/bot-games/examples, a game each
+    Default: syd
   Hours:
     Type: Number
     Default: 48
@@ -91,23 +83,21 @@ Resources:
             set -euxo pipefail
             hours=${Hours}
 
-            dnf install -y git
+            dnf install -y git gcc make pkgconf-pkg-config openssl-devel zlib-devel
             node=$(curl -fsS https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt | grep -o 'node-v[0-9.]*-linux-arm64.tar.xz')
             mkdir -p /opt/node
             curl -fsS "https://nodejs.org/dist/latest-v22.x/$node" | tar -xJ -C /opt/node --strip-components 1
 
             useradd --create-home doomq
             sudo -u doomq git clone --depth 1 --branch ${Branch} https://github.com/cloudamqp/doom /home/doomq/doom
-            game=/home/doomq/doom/tools/bot-games/games/game
-            sudo -u doomq mkdir -p $game
-            sudo -u doomq tee $game/players <<'EOF' >/dev/null
-            ${Title}
-            ${Players}
-            EOF
-            echo '${Map}' | sudo -u doomq tee $game/map >/dev/null
-            echo '${Page}' | sudo -u doomq tee $game/page >/dev/null
-            date +%s | sudo -u doomq tee $game/start >/dev/null
-            date -d "+$hours hours" +%s | sudo -u doomq tee $game/deadline >/dev/null
+            # For native bots
+            sudo -u doomq make -s -C /home/doomq/doom/doom -j "$(nproc)" native
+            cd /home/doomq/doom/tools/bot-games
+            for game in ${GameList}; do
+              sudo -u doomq cp -r examples/$game games/
+              date +%s | sudo -u doomq tee games/$game/start >/dev/null
+              date -d "+$hours hours" +%s | sudo -u doomq tee games/$game/deadline >/dev/null
+            done
 
             cat > /etc/systemd/system/bot-games.service <<'EOF'
             [Service]
@@ -119,10 +109,10 @@ Resources:
             EOF
             systemctl enable --now bot-games
 
-            # Shutting down terminates the instance, an hour after the game's
+            # Shutting down terminates the instance, an hour after the games'
             # deadline: time to read the scores with tally.sh
             systemd-run --on-active="$((hours + 1))h" systemctl poweroff
-          - Players: !Join ["\n", !Ref Bots]
+          - GameList: !Join [" ", !Ref Games]
 
 Outputs:
   InstanceId:

@@ -1,25 +1,30 @@
 #!/usr/bin/env bash
-# Keeps a no-monsters bot deathmatch on doom.lavinmq.com until the epoch
-# in <dir>/deadline. The host is a JS bot; guests are JS bots, or native
-# ones when named native:<name>.
+# Keeps a bot game on doom.lavinmq.com until the epoch in <dir>/deadline.
+# A bot is a JS one, or a native one when named native:<name>.
 #   run.sh <dir> <title> <host> <guest>...
 # <dir> holds the deadline and the logs, one per bot, and optionally:
 #   map        the level, E1M1 unless told
+#   mode       coop, deathmatch or altdeath, deathmatch unless told
+#   monsters   yes or no, no unless told
 #   page       the lobby's address, with ?region=<code> for another region
-#   broker     for native bots, mqtt://user:pass@host:port
+#   broker     for native bots, mqtt[s]://user:pass@host[:port], unless
+#              told the page's region's, as the site has it
 #   botskill   for native bots, 1 to 5, default 5
 #   code       the checkout the bots run, this one unless told
 # A new game starts when the host or a native bot drops: native Doom can't
-# join a game that runs (see doom/src/doom/d_net.c). A JS guest that drops,
-# or has said nothing for QUIET seconds, joins the running game again.
+# join a game that runs (see doom/src/doom/d_net.c). So it does when a
+# co-op level is done: the bots get through few levels, and play this one
+# again. A JS guest that drops, or has said nothing for QUIET seconds,
+# joins the running game again.
 set -u
 
 SITE=https://doom.lavinmq.com
-DIR=$1 TITLE=$2 HOST=$3
-shift 3
-GUESTS=("$@")
-PLAYERS=$(( ${#GUESTS[@]} + 1 ))
+DIR=$1 TITLE=$2
+shift 2
+BOTS=("$@")
 MAP=$(cat "$DIR/map" 2>/dev/null || echo E1M1)
+MODE=$(cat "$DIR/mode" 2>/dev/null || echo deathmatch)
+MONSTERS=$(cat "$DIR/monsters" 2>/dev/null || echo no)
 PAGE=$(cat "$DIR/page" 2>/dev/null || echo "$SITE/")
 BOTSKILL=$(cat "$DIR/botskill" 2>/dev/null || echo 5)
 CODE=$(cat "$DIR/code" 2>/dev/null || (cd "$(dirname "$0")/../.." && pwd))
@@ -49,6 +54,14 @@ sync_build() {
   done
 }
 
+# The broker of the page's region, as MQTT over TLS to the host of the
+# site's WebSocket address
+broker() {
+  local region
+  region=$(echo "$PAGE" | grep -o 'region=[a-z]*' | cut -d= -f2)
+  curl -fsS "$SITE/js/config.js" | grep -o "\"${region:-[a-z]*}\": \"wss://[^/\"]*" | head -1 | sed 's|.*wss://|mqtts://|'
+}
+
 # Ends a bot, also one that is stuck
 stop() {
   kill "$1" 2>/dev/null
@@ -62,66 +75,86 @@ stop_all() {
 }
 trap 'stop_all; exit 0' TERM INT
 
-# The name a guest plays and logs under
-name() { echo "${GUESTS[$1]#native:}"; }
+# The name bot i plays and logs under, and whether it is native
+name() { echo "${BOTS[$1]#native:}"; }
+native() { [ "${BOTS[$1]}" != "$(name "$1")" ]; }
+HOST_LOG=$DIR/$(name 0).log
 
-# Starts guest i, joining the game as it runs, as pids[i + 1]
-join() {
-  local name
+# Starts bot i as pids[i]: the host when 0, else a guest that joins the
+# game as it runs
+play() {
+  local name log
   name=$(name "$1")
-  if [ "${GUESTS[$1]}" != "$name" ]; then
+  log=$DIR/$name.log
+  if native "$1"; then
+    local role=(-connect 1)
+    if [ "$1" = 0 ]; then
+      role=(-server -title "$TITLE" -nodes "${#BOTS[@]}" -dropin -skill 3 -warp "${MAP:1:1}" "${MAP:3:1}")
+      [ "$MODE" != coop ] && role+=("-$MODE")
+      [ "$MONSTERS" != yes ] && role+=(-nomonsters)
+    fi
     # Doom writes its settings to the working directory
     mkdir -p "$DIR/run/$name"
-    (cd "$DIR/run/$name" && exec "$NATIVE" -iwad "$CODE/web/freedoom1.wad" -broker "$(cat "$DIR/broker")" \
-      -game "$game" -connect 1 -pet "$name" -bot "$BOTSKILL") >> "$DIR/$name.log" 2>&1 &
+    (cd "$DIR/run/$name" && exec "$NATIVE" -iwad "$CODE/web/freedoom1.wad" -broker "$BROKER" \
+      -game "$game" -pet "$name" -bot "$BOTSKILL" "${role[@]}") >> "$log" 2>&1 &
+  elif [ "$1" = 0 ]; then
+    local monsters=(--no-monsters)
+    [ "$MONSTERS" = yes ] && monsters=()
+    node bin/bot.js --host --players "${#BOTS[@]}" --mode "$MODE" "${monsters[@]}" --map "$MAP" \
+      --name "$name" --title "$TITLE" "$PAGE" >> "$log" 2>&1 &
   else
     local sep='?'
     [[ "$PAGE" == *\?* ]] && sep='&'
-    node bin/bot.js --name "$name" "$PAGE${sep}game=$game" >> "$DIR/$name.log" 2>&1 &
+    node bin/bot.js --name "$name" "$PAGE${sep}game=$game" >> "$log" 2>&1 &
   fi
-  pids[$1 + 1]=$!
+  pids[$1]=$!
 }
+
+for i in "${!BOTS[@]}"; do touch "$DIR/$(name "$i").log"; done
 
 while [ "$(date +%s)" -lt "$deadline" ]; do
   stop_all
   sync_build || { log "could not reach $SITE"; sleep 30; continue; }
+  BROKER=$(cat "$DIR/broker" 2>/dev/null || broker)
 
-  # Logs are kept across games, the new game's id comes after this line
-  touch "$DIR/$HOST.log"
-  seen=$(wc -l < "$DIR/$HOST.log")
-  node bin/bot.js --host --players "$PLAYERS" --mode deathmatch --no-monsters --map "$MAP" \
-    --name "$HOST" --title "$TITLE" "$PAGE" >> "$DIR/$HOST.log" 2>&1 &
-  pids=($!)
-
+  # Logs are kept across games, this game's lines come after these
+  seen=$(wc -l < "$HOST_LOG")
+  # A native host is told the game's id, a JS one makes one up
   game=""
+  native 0 && game=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+  play 0
   for _ in $(seq 100); do
-    game=$(tail -n +$((seen + 1)) "$DIR/$HOST.log" | grep -o "game [0-9a-f]\{12\}" | cut -d' ' -f2)
     [ -n "$game" ] && break
+    game=$(tail -n +$((seen + 1)) "$HOST_LOG" | grep -o "game [0-9a-f]\{12\}" | cut -d' ' -f2)
     sleep 0.2
   done
-  if [ -z "$game" ]; then log "host did not start: $(tail -n +$((seen + 1)) "$DIR/$HOST.log" | tail -1)"; sleep 10; continue; fi
+  if [ -z "$game" ]; then log "host did not start: $(tail -n +$((seen + 1)) "$HOST_LOG" | tail -1)"; sleep 10; continue; fi
   log "game $game on $MAP"
 
-  for i in "${!GUESTS[@]}"; do
-    join "$i"
+  for ((i = 1; i < ${#BOTS[@]}; i++)); do
     sleep 1.5
+    play "$i"
   done
 
   while [ "$(date +%s)" -lt "$deadline" ]; do
     kill -0 "${pids[0]}" 2>/dev/null || { log "host ended, starting over"; continue 2; }
-    for i in "${!GUESTS[@]}"; do
-      pid=${pids[$((i + 1))]}
+    if [ "$MODE" = coop ] && tail -n +$((seen + 1)) "$HOST_LOG" | grep -q '^Finished'; then
+      log "level done, starting over"
+      continue 2
+    fi
+    for ((i = 1; i < ${#BOTS[@]}; i++)); do
+      pid=${pids[$i]}
       quiet=$(( $(date +%s) - $(stat -c %Y "$DIR/$(name "$i").log") ))
-      if [ "${GUESTS[$i]}" != "$(name "$i")" ] && { ! kill -0 "$pid" 2>/dev/null || [ "$quiet" -ge "$QUIET" ]; }; then
+      if native "$i" && { ! kill -0 "$pid" 2>/dev/null || [ "$quiet" -ge "$QUIET" ]; }; then
         log "$(name "$i") (native) ended or went quiet, starting over"
         continue 3
       elif ! kill -0 "$pid" 2>/dev/null; then
         log "$(name "$i") ended, joining again"
-        join "$i"
+        play "$i"
       elif [ "$quiet" -ge "$QUIET" ]; then
         log "$(name "$i") quiet for ${quiet}s, joining again"
         stop "$pid"
-        join "$i"
+        play "$i"
       fi
     done
     sleep 5
