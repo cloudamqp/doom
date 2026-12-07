@@ -87,7 +87,6 @@ stop() {
 stop_all() {
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null; done
   pids=()
-bridge_pid=""
 }
 trap 'stop_all; kill "$bridge_pid" 2>/dev/null; exit 0' TERM INT
 
