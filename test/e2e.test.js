@@ -1285,6 +1285,16 @@ test("Doom settings outlive the page", async () => {
   assert.match(saved[1], /^player_name\s+"Tweaker"$/m);
 });
 
+test("the name given in the lobby beats the one Doom's settings kept", async () => {
+  const host = await player("Renamed");
+  await host.evaluate(() => localStorage.setItem("doomq:doomq.cfg", 'player_name "Marine"\n'));
+  await createGame(host, `Renamed ${Date.now().toString(36)}`);
+  await launch(host);
+
+  await host.goto(`${WEB_URL}/index.html`);
+  assert.match(await host.evaluate(() => localStorage.getItem("doomq:doomq.cfg")), /^player_name\s+"Renamed"$/m);
+});
+
 test("a hidden tab keeps playing", { skip: !process.env.DISPLAY && "needs a display" }, async () => {
   // Muted, as Chrome spares tabs that play sound, and without the flags
   // Puppeteer adds to turn background throttling off

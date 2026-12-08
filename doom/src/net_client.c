@@ -1089,18 +1089,15 @@ void NET_CL_Disconnect(void)
 
 void NET_CL_Init(void)
 {
-    // Try to set from the USER and USERNAME environment variables
-    // Otherwise, fallback to "Player"
+    // The name the page or the bot gives, over the one the settings kept
+    // from an earlier game. Without either, a pet's name.
+    int i = M_CheckParmWithArgs("-pet", 1);
 
-    if (net_player_name == NULL) {
-        int i = M_CheckParmWithArgs("-pet", 1);
-        if (i > 0) {
-            net_player_name = myargv[i + 1];
-        }
-        else {
-
-            net_player_name = NET_GetRandomPetName();
-        }
+    if (i > 0) {
+        net_player_name = myargv[i + 1];
+    }
+    else if (net_player_name == NULL) {
+        net_player_name = NET_GetRandomPetName();
     }
 }
 
