@@ -42,18 +42,21 @@ bots run `doom/build/native/doomq-bot`, built with `make -C doom native`.
 
 ## On AWS
 
-`aws/stack.yaml` runs games of `examples/` on a spot instance, an arm64
+`aws/stack.yaml` runs games of `examples/` on an arm64 instance, a spot
 `t4g.small` unless told. A JS bot takes about 7% of a vCPU and 200 MB, a
 native one 3% and 20 MB: `coop`, `easy`, `hard` and `battle` together want
-a `t4g.medium`. The instance clones this branch, builds the native bot,
-keeps `ensure.sh` going each minute, takes no connections, and terminates
-itself an hour after the deadline. Run it in the region nearest the games'
-broker, Sydney for `?region=syd`:
+a `t4g.medium`. AWS may take a spot instance back, in Sydney it took three
+in two days: for long games, set `Market` to `on-demand`. The instance
+clones this branch, builds the native bot, keeps `ensure.sh` going each
+minute, takes no connections, and terminates itself an hour after the
+deadline. Run it in the region nearest the games' broker, Sydney for
+`?region=syd`:
 
     aws cloudformation create-stack --region ap-southeast-2 --stack-name doomq-bots \
       --template-body file://aws/stack.yaml --capabilities CAPABILITY_IAM --parameters \
       'ParameterKey=Games,ParameterValue="coop,easy,hard,battle"' \
       ParameterKey=Hours,ParameterValue=216 ParameterKey=InstanceType,ParameterValue=t4g.medium \
+      ParameterKey=Market,ParameterValue=on-demand \
       ParameterKey=VpcId,ParameterValue=<vpc> ParameterKey=SubnetId,ParameterValue=<subnet>
 
 `aws/ssm.sh` runs a command there, the scores for one:

@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  Bot games on doom.lavinmq.com, run by tools/bot-games on a spot instance
-  that turns itself off at the deadline. Reach it with SSM, it takes no
+  Bot games on doom.lavinmq.com, run by tools/bot-games on an instance that
+  turns itself off at the deadline. Reach it with SSM, it takes no
   connections.
 
 Parameters:
@@ -15,6 +15,11 @@ Parameters:
   Branch:
     Type: String
     Default: bot-games
+  Market:
+    Type: String
+    Description: Spot costs less, but AWS may take the instance back
+    Default: spot
+    AllowedValues: [spot, on-demand]
   InstanceType:
     Type: String
     Default: t4g.small
@@ -26,6 +31,9 @@ Parameters:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     # The native bot wants glibc 2.36 or later, for arc4random
     Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id
+
+Conditions:
+  Spot: !Equals [!Ref Market, spot]
 
 Resources:
   Role:
@@ -55,11 +63,13 @@ Resources:
     Type: AWS::EC2::LaunchTemplate
     Properties:
       LaunchTemplateData:
-        InstanceMarketOptions:
-          MarketType: spot
-          SpotOptions:
-            SpotInstanceType: one-time
-            InstanceInterruptionBehavior: terminate
+        InstanceMarketOptions: !If
+          - Spot
+          - MarketType: spot
+            SpotOptions:
+              SpotInstanceType: one-time
+              InstanceInterruptionBehavior: terminate
+          - !Ref AWS::NoValue
         MetadataOptions:
           HttpTokens: required
 
